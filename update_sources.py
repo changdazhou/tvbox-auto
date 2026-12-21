@@ -291,22 +291,42 @@ def main():
     with open("output/tvbox.json", "w", encoding="utf-8") as f:
         json.dump(tvbox_single, f, ensure_ascii=False, indent=2)
 
-    # 4. 生成 tvbox_multi.json（影视仓多仓配置：整合自建 IPTV 仓 + noimank/tvbox 点播多仓）
+    # 4. 生成 tvbox_multi.json（影视仓多仓配置：平铺整合 noimank/tvbox 点播线路 + 自建每日 IPTV 仓）
+    noimank_urls = []
+    for noimank_src in (
+        "https://gitlab.com/noimank/tvbox/-/raw/main/tvboxmuti.json",
+        "https://gh-proxy.com/https://raw.githubusercontent.com/noimank/tvbox/main/tvboxmuti.json",
+    ):
+        raw_noimank = fetch_text(noimank_src)
+        if raw_noimank:
+            try:
+                parsed_noimank = json.loads(raw_noimank)
+                if isinstance(parsed_noimank.get("urls"), list) and parsed_noimank["urls"]:
+                    noimank_urls = parsed_noimank["urls"]
+                    print(f"[INFO] 成功拉取 noimank 点播多仓，共 {len(noimank_urls)} 条线路")
+                    break
+            except Exception as e:
+                print(f"[WARN] 解析 noimank 多仓失败: {e}")
+
+    # 兜底精选点播线路（防止网络波动时点播为空）
+    if not noimank_urls:
+        noimank_urls = [
+            {"url": "http://www.饭太硬.cc/tv", "name": "🎬 饭太硬推荐"},
+            {"url": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/yw.json", "name": "🎬 心魔在线"},
+            {"url": "http://pandown.pro/tvbox/tvbox.json", "name": "🎬 巧计线路"},
+            {"url": "http://tv.nxog.top/m/", "name": "🎬 欧歌4K"},
+        ]
+
+    # 把点播线路放前面（默认打开即有全网点播搜索），紧接着放自建每日 IPTV 直播仓
     tvbox_multi = {
-        "urls": [
+        "urls": noimank_urls[:1]
+        + [
             {
                 "url": f"{GITEE_RAW_BASE}/output/tvbox.json",
                 "name": f"📺 自建每日IPTV直播仓 ({now_str[:10]})",
-            },
-            {
-                "url": "https://gitlab.com/noimank/tvbox/-/raw/main/tvboxmuti.json",
-                "name": "🎬 noimank 多仓 (GitLab主线)",
-            },
-            {
-                "url": "https://gh-proxy.com/https://raw.githubusercontent.com/noimank/tvbox/main/tvboxmuti.json",
-                "name": "🎬 noimank 多仓 (GitHub加速)",
-            },
+            }
         ]
+        + noimank_urls[1:]
     }
     with open("output/tvbox_multi.json", "w", encoding="utf-8") as f:
         json.dump(tvbox_multi, f, ensure_ascii=False, indent=2)
