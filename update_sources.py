@@ -14,6 +14,7 @@ import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone, timedelta
 
@@ -200,6 +201,34 @@ def check_cms_site(site: dict) -> tuple[float, dict] | None:
     return None
 
 
+def resolve_rel_url(val: str, base_url: str) -> str:
+    """将 ./ 开头的相对路径转为基于原配置 URL 的绝对路径，保留 ;md5; 等后缀"""
+    if not isinstance(val, str) or not val.startswith("./"):
+        return val
+    if ";" in val:
+        path_part, rest = val.split(";", 1)
+        return f"{urllib.parse.urljoin(base_url, path_part)};{rest}"
+    return urllib.parse.urljoin(base_url, val)
+
+
+def fix_relative_paths(cfg: dict, base_url: str) -> dict:
+    """修复从第三方仓库拷贝过来的 ./ 相对路径，确保托管到 Gitee 后 spider/drpy/XBPQ 全部正常加载"""
+    if isinstance(cfg.get("spider"), str):
+        cfg["spider"] = resolve_rel_url(cfg["spider"], base_url)
+    if isinstance(cfg.get("wallpaper"), str):
+        cfg["wallpaper"] = resolve_rel_url(cfg["wallpaper"], base_url)
+    for s in cfg.get("sites", []):
+        if not isinstance(s, dict):
+            continue
+        for key in ("api", "ext", "jar"):
+            if isinstance(s.get(key), str):
+                s[key] = resolve_rel_url(s[key], base_url)
+        # 修复部分 CMS 采集站 api 尾部带 ?ac=list 导致 OK影视 搜索拼接 ?wd= 失败的问题
+        if s.get("type") in (0, 1) and isinstance(s.get("api"), str):
+            s["api"] = re.sub(r"\?ac=list$", "", s["api"])
+    return cfg
+
+
 def build_all_in_one_tvbox(noimank_urls: list[dict], custom_lives: list[dict]) -> dict:
     """以主力点播线路为底座，注入每日测活 IPTV 直播源，并跨仓补充测活后的优质 CMS 采集站"""
     base_cfg = None
@@ -217,12 +246,12 @@ def build_all_in_one_tvbox(noimank_urls: list[dict], custom_lives: list[dict]) -
         if not cfg or not isinstance(cfg.get("sites"), list) or not cfg["sites"]:
             continue
         if base_cfg is None:
-            base_cfg = cfg
+            base_cfg = fix_relative_paths(cfg, url)
             base_name = name
-            for s in cfg["sites"]:
+            for s in base_cfg["sites"]:
                 if isinstance(s, dict) and s.get("api"):
                     seen_apis.add(str(s["api"]))
-            print(f"[INFO] 选定主力点播底座: {base_name} (含 {len(cfg['sites'])} 个站点)")
+            print(f"[INFO] 选定主力点播底座: {base_name} (含 {len(base_cfg['sites'])} 个站点，已修复相对路径)")
         else:
             for s in cfg["sites"]:
                 if not isinstance(s, dict):
