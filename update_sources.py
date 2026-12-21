@@ -253,7 +253,8 @@ def main():
     with open("output/live.txt", "w", encoding="utf-8") as f:
         f.write("\n".join(txt_lines) + "\n")
 
-    # 3. 生成 tvbox.json（自建单仓：包含每日自动更新的直播源）
+    # 3. 生成 tvbox.json（自建单仓：包含每日自动更新的直播源，走 GitHub 加速/CDN 避开 Gitee 451 拦截）
+    gh_raw = "https://raw.githubusercontent.com/changdazhou/tvbox-auto/main/output"
     tvbox_single = {
         "spider": "",
         "wallpaper": "https://tuapi.eees.cc/api.php?category=fengjing&type=302",
@@ -261,7 +262,16 @@ def main():
             {
                 "name": f"每日自动更新IPTV ({now_str[:10]})",
                 "type": 0,
-                "url": f"{GITEE_RAW_BASE}/output/live.txt",
+                "url": f"https://gh-proxy.com/{gh_raw}/live.txt",
+                "playerType": 1,
+                "ua": "okhttp/3.15",
+                "epg": "https://epg.112114.xyz/?ch={name}&date={date}",
+                "logo": "https://epg.112114.xyz/logo/{name}.png",
+            },
+            {
+                "name": "每日自动更新IPTV (CDN备用)",
+                "type": 0,
+                "url": "https://cdn.jsdelivr.net/gh/changdazhou/tvbox-auto@main/output/live.txt",
                 "playerType": 1,
                 "ua": "okhttp/3.15",
                 "epg": "https://epg.112114.xyz/?ch={name}&date={date}",
@@ -270,7 +280,7 @@ def main():
             {
                 "name": "每日自动更新IPTV (M3U)",
                 "type": 0,
-                "url": f"{GITEE_RAW_BASE}/output/live.m3u",
+                "url": f"https://gh-proxy.com/{gh_raw}/live.m3u",
                 "playerType": 1,
             },
         ],
