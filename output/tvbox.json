@@ -1,0 +1,35 @@
+{
+  "spider": "",
+  "wallpaper": "https://tuapi.eees.cc/api.php?category=fengjing&type=302",
+  "lives": [
+    {
+      "name": "每日自动更新IPTV (2026-12-21)",
+      "type": 0,
+      "url": "https://gitee.com/changdazhou/tvbox-auto/raw/main/output/live.txt",
+      "playerType": 1,
+      "ua": "okhttp/3.15",
+      "epg": "https://epg.112114.xyz/?ch={name}&date={date}",
+      "logo": "https://epg.112114.xyz/logo/{name}.png"
+    },
+    {
+      "name": "每日自动更新IPTV (M3U)",
+      "type": 0,
+      "url": "https://gitee.com/changdazhou/tvbox-auto/raw/main/output/live.m3u",
+      "playerType": 1
+    }
+  ],
+  "sites": [],
+  "parses": [],
+  "flags": [
+    "youku",
+    "qq",
+    "iqiyi",
+    "qiyi",
+    "letv",
+    "sohu",
+    "tudou",
+    "pptv",
+    "mgtv",
+    "wasu"
+  ]
+}

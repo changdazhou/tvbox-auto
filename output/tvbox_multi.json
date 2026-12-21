@@ -1,0 +1,16 @@
+{
+  "urls": [
+    {
+      "url": "https://gitee.com/changdazhou/tvbox-auto/raw/main/output/tvbox.json",
+      "name": "📺 自建每日IPTV直播仓 (2026-12-21)"
+    },
+    {
+      "url": "https://gitlab.com/noimank/tvbox/-/raw/main/tvboxmuti.json",
+      "name": "🎬 noimank 多仓 (GitLab主线)"
+    },
+    {
+      "url": "https://gh-proxy.com/https://raw.githubusercontent.com/noimank/tvbox/main/tvboxmuti.json",
+      "name": "🎬 noimank 多仓 (GitHub加速)"
+    }
+  ]
+}
