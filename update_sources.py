@@ -157,6 +157,110 @@ def check_url(item: tuple[str, str, str]) -> tuple[str, str, str] | None:
     return None
 
 
+def strip_json_comments(text: str) -> str:
+    """去除 TVBox 配置文件中常见的 // 单行注释，避免 json.loads 报错"""
+    lines = []
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith("//"):
+            continue
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def fetch_json_safe(url: str, timeout: float = 10.0) -> dict | None:
+    text = fetch_text(url, timeout=timeout)
+    if not text:
+        return None
+    try:
+        data = json.loads(strip_json_comments(text))
+        if isinstance(data, dict):
+            return data
+    except Exception:
+        pass
+    return None
+
+
+def check_cms_site(site: dict) -> tuple[float, dict] | None:
+    """测活 type=0/1 的 CMS 采集站，返回 (耗时秒, site) 或 None"""
+    api = site.get("api", "")
+    if not isinstance(api, str) or not api.startswith(("http://", "https://")):
+        return None
+    test_url = f"{api}{'&' if '?' in api else '?'}ac=list"
+    req = urllib.request.Request(test_url, headers=HEADERS, method="GET")
+    t0 = time.time()
+    try:
+        with urllib.request.urlopen(req, timeout=3.0) as resp:
+            if 200 <= resp.status < 300:
+                body = resp.read(512)
+                if body and (b"list" in body or b"class" in body or b"rss" in body or b"video" in body):
+                    return (time.time() - t0, site)
+    except Exception:
+        pass
+    return None
+
+
+def build_all_in_one_tvbox(noimank_urls: list[dict], custom_lives: list[dict]) -> dict:
+    """以主力点播线路为底座，注入每日测活 IPTV 直播源，并跨仓补充测活后的优质 CMS 采集站"""
+    base_cfg = None
+    base_name = ""
+    extra_cms_candidates: list[dict] = []
+    seen_apis: set[str] = set()
+
+    # 拉取前 8 条线路，选第一条成功解析且含 sites 的作为主力底座，其余提取 type=0/1 通用采集站
+    for idx, entry in enumerate(noimank_urls[:8]):
+        url = entry.get("url", "")
+        name = entry.get("name", f"线路{idx+1}")
+        if not url.startswith(("http://", "https://")):
+            continue
+        cfg = fetch_json_safe(url, timeout=10.0)
+        if not cfg or not isinstance(cfg.get("sites"), list) or not cfg["sites"]:
+            continue
+        if base_cfg is None:
+            base_cfg = cfg
+            base_name = name
+            for s in cfg["sites"]:
+                if isinstance(s, dict) and s.get("api"):
+                    seen_apis.add(str(s["api"]))
+            print(f"[INFO] 选定主力点播底座: {base_name} (含 {len(cfg['sites'])} 个站点)")
+        else:
+            for s in cfg["sites"]:
+                if not isinstance(s, dict):
+                    continue
+                if s.get("type") in (0, 1):
+                    api = str(s.get("api", ""))
+                    if api.startswith(("http://", "https://")) and api not in seen_apis:
+                        seen_apis.add(api)
+                        extra_cms_candidates.append(s)
+
+    if base_cfg is None:
+        base_cfg = {
+            "spider": "",
+            "wallpaper": "https://tuapi.eees.cc/api.php?category=fengjing&type=302",
+            "sites": [],
+            "parses": [],
+            "flags": ["youku", "qq", "iqiyi", "qiyi", "letv", "sohu", "tudou", "pptv", "mgtv", "wasu"],
+        }
+
+    # 并发测活跨仓提取的 CMS 采集站，只保留响应最快的前 20 个
+    if extra_cms_candidates:
+        print(f"[INFO] 正在测活 {len(extra_cms_candidates)} 个跨仓 CMS 采集站...")
+        valid_cms: list[tuple[float, dict]] = []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
+            for res in ex.map(check_cms_site, extra_cms_candidates[:60]):
+                if res is not None:
+                    valid_cms.append(res)
+        valid_cms.sort(key=lambda x: x[0])
+        top_cms = [s for _, s in valid_cms[:20]]
+        print(f"[INFO] 跨仓 CMS 测活通过 {len(valid_cms)} 个，优选并入 {len(top_cms)} 个")
+        base_cfg["sites"] = list(base_cfg.get("sites", [])) + top_cms
+
+    # 将自建每日测活 IPTV 直播源置顶注入 lives
+    orig_lives = base_cfg.get("lives") if isinstance(base_cfg.get("lives"), list) else []
+    base_cfg["lives"] = custom_lives + orig_lives
+    return base_cfg
+
+
 def main():
     tz_cn = timezone(timedelta(hours=8))
     now_str = datetime.now(tz_cn).strftime("%Y-%m-%d %H:%M:%S")
@@ -253,80 +357,67 @@ def main():
     with open("output/live.txt", "w", encoding="utf-8") as f:
         f.write("\n".join(txt_lines) + "\n")
 
-    # 3. 生成 tvbox.json（自建单仓：包含每日自动更新的直播源，走 GitHub 加速/CDN 避开 Gitee 451 拦截）
-    gh_raw = "https://raw.githubusercontent.com/changdazhou/tvbox-auto/main/output"
-    tvbox_single = {
-        "spider": "",
-        "wallpaper": "https://tuapi.eees.cc/api.php?category=fengjing&type=302",
-        "lives": [
-            {
-                "name": f"每日自动更新IPTV ({now_str[:10]})",
-                "type": 0,
-                "url": f"https://gh-proxy.com/{gh_raw}/live.txt",
-                "playerType": 1,
-                "ua": "okhttp/3.15",
-                "epg": "https://epg.112114.xyz/?ch={name}&date={date}",
-                "logo": "https://epg.112114.xyz/logo/{name}.png",
-            },
-            {
-                "name": "每日自动更新IPTV (CDN备用)",
-                "type": 0,
-                "url": "https://cdn.jsdelivr.net/gh/changdazhou/tvbox-auto@main/output/live.txt",
-                "playerType": 1,
-                "ua": "okhttp/3.15",
-                "epg": "https://epg.112114.xyz/?ch={name}&date={date}",
-                "logo": "https://epg.112114.xyz/logo/{name}.png",
-            },
-            {
-                "name": "每日自动更新IPTV (M3U)",
-                "type": 0,
-                "url": f"https://gh-proxy.com/{gh_raw}/live.m3u",
-                "playerType": 1,
-            },
-        ],
-        "sites": [],
-        "parses": [],
-        "flags": ["youku", "qq", "iqiyi", "qiyi", "letv", "sohu", "tudou", "pptv", "mgtv", "wasu"],
-    }
-    with open("output/tvbox.json", "w", encoding="utf-8") as f:
-        json.dump(tvbox_single, f, ensure_ascii=False, indent=2)
-
-    # 4. 生成 tvbox_multi.json（影视仓多仓配置：平铺整合 noimank/tvbox 点播线路 + 自建每日 IPTV 仓）
+    # 3. 拉取 noimank 点播多仓列表
     noimank_urls = []
     for noimank_src in (
         "https://gitlab.com/noimank/tvbox/-/raw/main/tvboxmuti.json",
         "https://gh-proxy.com/https://raw.githubusercontent.com/noimank/tvbox/main/tvboxmuti.json",
     ):
-        raw_noimank = fetch_text(noimank_src)
-        if raw_noimank:
-            try:
-                parsed_noimank = json.loads(raw_noimank)
-                if isinstance(parsed_noimank.get("urls"), list) and parsed_noimank["urls"]:
-                    noimank_urls = parsed_noimank["urls"]
-                    print(f"[INFO] 成功拉取 noimank 点播多仓，共 {len(noimank_urls)} 条线路")
-                    break
-            except Exception as e:
-                print(f"[WARN] 解析 noimank 多仓失败: {e}")
+        parsed_noimank = fetch_json_safe(noimank_src, timeout=12.0)
+        if parsed_noimank and isinstance(parsed_noimank.get("urls"), list) and parsed_noimank["urls"]:
+            noimank_urls = parsed_noimank["urls"]
+            print(f"[INFO] 成功拉取 noimank 点播多仓，共 {len(noimank_urls)} 条线路")
+            break
 
-    # 兜底精选点播线路（防止网络波动时点播为空）
     if not noimank_urls:
         noimank_urls = [
-            {"url": "http://www.饭太硬.cc/tv", "name": "🎬 饭太硬推荐"},
             {"url": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/yw.json", "name": "🎬 心魔在线"},
+            {"url": "http://www.饭太硬.cc/tv", "name": "🎬 饭太硬推荐"},
             {"url": "http://pandown.pro/tvbox/tvbox.json", "name": "🎬 巧计线路"},
             {"url": "http://tv.nxog.top/m/", "name": "🎬 欧歌4K"},
         ]
 
-    # 把点播线路放前面（默认打开即有全网点播搜索），紧接着放自建每日 IPTV 直播仓
+    # 4. 生成 tvbox.json（全能主力单仓：主力点播底座 + 跨仓测活优选CMS + 每日测活IPTV直播置顶）
+    gh_raw = "https://raw.githubusercontent.com/changdazhou/tvbox-auto/main/output"
+    custom_lives = [
+        {
+            "name": f"每日自动更新IPTV ({now_str[:10]})",
+            "type": 0,
+            "url": f"https://gh-proxy.com/{gh_raw}/live.txt",
+            "playerType": 1,
+            "ua": "okhttp/3.15",
+            "epg": "https://epg.112114.xyz/?ch={name}&date={date}",
+            "logo": "https://epg.112114.xyz/logo/{name}.png",
+        },
+        {
+            "name": "每日自动更新IPTV (CDN备用)",
+            "type": 0,
+            "url": "https://cdn.jsdelivr.net/gh/changdazhou/tvbox-auto@main/output/live.txt",
+            "playerType": 1,
+            "ua": "okhttp/3.15",
+            "epg": "https://epg.112114.xyz/?ch={name}&date={date}",
+            "logo": "https://epg.112114.xyz/logo/{name}.png",
+        },
+        {
+            "name": "每日自动更新IPTV (M3U)",
+            "type": 0,
+            "url": f"https://gh-proxy.com/{gh_raw}/live.m3u",
+            "playerType": 1,
+        },
+    ]
+    tvbox_single = build_all_in_one_tvbox(noimank_urls, custom_lives)
+    with open("output/tvbox.json", "w", encoding="utf-8") as f:
+        json.dump(tvbox_single, f, ensure_ascii=False, indent=2)
+
+    # 5. 生成 tvbox_multi.json（全能主力仓置顶，其余 noimank 线路作为备用）
     tvbox_multi = {
-        "urls": noimank_urls[:1]
-        + [
+        "urls": [
             {
                 "url": f"{GITEE_RAW_BASE}/output/tvbox.json",
-                "name": f"📺 自建每日IPTV直播仓 ({now_str[:10]})",
+                "name": f"🌟 全能主力仓 (点播+每日IPTV {now_str[:10]})",
             }
         ]
-        + noimank_urls[1:]
+        + noimank_urls
     }
     with open("output/tvbox_multi.json", "w", encoding="utf-8") as f:
         json.dump(tvbox_multi, f, ensure_ascii=False, indent=2)
