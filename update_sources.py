@@ -242,18 +242,39 @@ def build_all_in_one_tvbox(noimank_urls: list[dict], custom_lives: list[dict]) -
             "flags": ["youku", "qq", "iqiyi", "qiyi", "letv", "sohu", "tudou", "pptv", "mgtv", "wasu"],
         }
 
-    # 并发测活跨仓提取的 CMS 采集站，只保留响应最快的前 20 个
+    # 并发测活跨仓提取的 CMS 采集站，只保留响应最快的前 5 个（避免过多采集站拖慢或污染搜索）
     if extra_cms_candidates:
         print(f"[INFO] 正在测活 {len(extra_cms_candidates)} 个跨仓 CMS 采集站...")
         valid_cms: list[tuple[float, dict]] = []
         with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
-            for res in ex.map(check_cms_site, extra_cms_candidates[:60]):
+            for res in ex.map(check_cms_site, extra_cms_candidates[:40]):
                 if res is not None:
                     valid_cms.append(res)
         valid_cms.sort(key=lambda x: x[0])
-        top_cms = [s for _, s in valid_cms[:20]]
+        top_cms = [s for _, s in valid_cms[:5]]
         print(f"[INFO] 跨仓 CMS 测活通过 {len(valid_cms)} 个，优选并入 {len(top_cms)} 个")
         base_cfg["sites"] = list(base_cfg.get("sites", [])) + top_cms
+
+    # 对站点按「弹幕优先 > 官源/4K/口碑站 > 普通站」重排，并屏蔽非点播/公告类站点的搜索污染
+    def site_priority(s: dict) -> int:
+        name = str(s.get("name", ""))
+        upper = name.upper()
+        # 屏蔽公告/配置/豆瓣推荐/直播类站点参与搜索，避免搜出无关内容
+        if any(k in name for k in ("自用", "公告", "配置", "推送", "豆瓣", "说明", "免责", "直播", "音乐", "听书", "相声", "戏曲", "短剧")):
+            s["searchable"] = 0
+            s["quickSearch"] = 0
+            return 90
+        if "弹幕" in name or "彈幕" in name:
+            return 0
+        if any(k in name or k in upper for k in ("官源", "腾讯", "爱奇艺", "优酷", "芒果", "4K", "秒播", "网飞", "低端", "瓜子", "厂长", "闪电")):
+            return 1
+        if s.get("type") in (0, 1):
+            return 3
+        return 2
+
+    raw_sites = [s for s in base_cfg.get("sites", []) if isinstance(s, dict)]
+    raw_sites.sort(key=site_priority)
+    base_cfg["sites"] = raw_sites
 
     # 将自建每日测活 IPTV 直播源置顶注入 lives
     orig_lives = base_cfg.get("lives") if isinstance(base_cfg.get("lives"), list) else []
