@@ -284,7 +284,7 @@ def build_all_in_one_tvbox(noimank_urls: list[dict], custom_lives: list[dict]) -
         print(f"[INFO] 跨仓 CMS 测活通过 {len(valid_cms)} 个，优选并入 {len(top_cms)} 个")
         base_cfg["sites"] = list(base_cfg.get("sites", [])) + top_cms
 
-    # 对站点按「弹幕优先 > 官源/4K/口碑站 > 普通站」重排，并屏蔽非点播/公告类站点的搜索污染
+    # 过滤掉依赖VIP解析、容易播不了的「官源」站点，并对剩余站点按「弹幕优先 > 4K/口碑直连站 > 普通站」重排
     def site_priority(s: dict) -> int:
         name = str(s.get("name", ""))
         upper = name.upper()
@@ -295,13 +295,16 @@ def build_all_in_one_tvbox(noimank_urls: list[dict], custom_lives: list[dict]) -
             return 90
         if "弹幕" in name or "彈幕" in name:
             return 0
-        if any(k in name or k in upper for k in ("官源", "腾讯", "爱奇艺", "优酷", "芒果", "4K", "秒播", "网飞", "低端", "瓜子", "厂长", "闪电")):
+        if any(k in name or k in upper for k in ("4K", "秒播", "网飞", "低端", "瓜子", "厂长", "闪电")):
             return 1
         if s.get("type") in (0, 1):
             return 3
         return 2
 
-    raw_sites = [s for s in base_cfg.get("sites", []) if isinstance(s, dict)]
+    raw_sites = [
+        s for s in base_cfg.get("sites", [])
+        if isinstance(s, dict) and "官源" not in str(s.get("name", ""))
+    ]
     raw_sites.sort(key=site_priority)
     base_cfg["sites"] = raw_sites
 
