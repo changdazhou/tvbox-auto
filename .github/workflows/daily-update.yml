@@ -42,10 +42,13 @@ jobs:
           fi
 
       - name: Mirror push to Gitee
-        if: ${{ secrets.GITEE_TOKEN != '' && vars.GITEE_USERNAME != '' && vars.GITEE_REPO != '' }}
         env:
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
           GITEE_USERNAME: ${{ vars.GITEE_USERNAME }}
           GITEE_REPO: ${{ vars.GITEE_REPO }}
         run: |
-          git push -f "https://${GITEE_USERNAME}:${GITEE_TOKEN}@gitee.com/${GITEE_USERNAME}/${GITEE_REPO}.git" HEAD:main
+          if [ -n "$GITEE_TOKEN" ] && [ -n "$GITEE_USERNAME" ] && [ -n "$GITEE_REPO" ]; then
+            git push -f "https://${GITEE_USERNAME}:${GITEE_TOKEN}@gitee.com/${GITEE_USERNAME}/${GITEE_REPO}.git" HEAD:main
+          else
+            echo "Gitee credentials not configured, skipping mirror push."
+          fi
