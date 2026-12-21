@@ -1,0 +1,51 @@
+name: Daily IPTV & TVBox Auto Update
+
+on:
+  schedule:
+    - cron: "0 22 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-and-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run IPTV & TVBox updater
+        env:
+          GITEE_RAW_BASE: ${{ vars.GITEE_RAW_BASE }}
+          ENABLE_CHECK: "1"
+          CHECK_TIMEOUT: "3.0"
+          MAX_WORKERS: "32"
+        run: |
+          python3 update_sources.py
+
+      - name: Commit and push to GitHub
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add output/
+          if git diff --staged --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "chore: auto update IPTV & TVBox sources ($(date +'%Y-%m-%d'))"
+            git push
+          fi
+
+      - name: Mirror push to Gitee
+        if: ${{ secrets.GITEE_TOKEN != '' && vars.GITEE_USERNAME != '' && vars.GITEE_REPO != '' }}
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_USERNAME: ${{ vars.GITEE_USERNAME }}
+          GITEE_REPO: ${{ vars.GITEE_REPO }}
+        run: |
+          git push -f "https://${GITEE_USERNAME}:${GITEE_TOKEN}@gitee.com/${GITEE_USERNAME}/${GITEE_REPO}.git" HEAD:main
