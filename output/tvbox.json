@@ -1894,34 +1894,36 @@
       ]
     },
     {
-      "key": "索尼",
-      "name": "索尼 | 采集 ",
+      "key": "光速",
+      "name": "光速 | 采集",
       "type": 1,
-      "api": "https://suoniapi.com/api.php/provide/vod/"
+      "api": "https://api.guangsuapi.com/api.php/provide/vod/"
+    },
+    {
+      "key": "索尼",
+      "name": "索尼 ",
+      "type": 1,
+      "api": "https://suoniapi.com/api.php/provide/vod",
+      "searchable": 1,
+      "changeable": 1
+    },
+    {
+      "key": "速播",
+      "name": "速播 | 采集",
+      "type": 1,
+      "api": "https://subocj.com/api.php/provide/vod/"
+    },
+    {
+      "key": "最大",
+      "name": "最大 | 采集",
+      "type": 1,
+      "api": "https://api.zuidapi.com/api.php/provide/vod/"
     },
     {
       "key": "金鹰",
       "name": "金鹰 | 采集",
       "type": 1,
       "api": "https://jyzyapi.com/api.php/provide/vod/"
-    },
-    {
-      "key": "极速",
-      "name": "极速 | 采集",
-      "type": 1,
-      "api": "https://jszyapicj.com/api.php/provide/vod/"
-    },
-    {
-      "key": "魔都",
-      "name": "魔都 | 采集",
-      "type": 1,
-      "api": "https://caiji.moduapi.cc/api.php/provide/vod/"
-    },
-    {
-      "key": "光速",
-      "name": "光速 | 采集",
-      "type": 1,
-      "api": "https://api.guangsuapi.com/api.php/provide/vod/"
     },
     {
       "key": "drpy_js_360影视",
