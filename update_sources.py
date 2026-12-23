@@ -6,12 +6,18 @@ TVBox / 影视仓 自动源聚合与检测脚本
 2. 解析、去重、按频道分类（央视、卫视、地方/港澳台、其他）
 3. 并发快速测活，剔除失效链接，控制单文件体积 < 900KB（适配 Gitee Raw 直链免登录限制）
 4. 生成 live.m3u、live.txt、tvbox.json（单仓）和 tvbox_multi.json（多仓，整合 noimank/tvbox）
+5. 检查底座里的 XBPQ / drpy 爬虫站，连续 2 天确定已死才剔除，状态记录在 output/site_health.json
+
+环境变量：ONLY_TVBOX=1 只生成 TVBox 配置；OUTPUT_DIR 指定输出目录；SELFTEST=1 运行离线自测
 """
 
 import concurrent.futures
+import http.client
 import json
 import os
 import re
+import socket
+import ssl
 import time
 import urllib.error
 import urllib.parse
@@ -46,6 +52,19 @@ CHECK_TIMEOUT = float(os.environ.get("CHECK_TIMEOUT", "3.0"))
 MAX_WORKERS = int(os.environ.get("MAX_WORKERS", "32"))
 MAX_PER_CHANNEL = int(os.environ.get("MAX_PER_CHANNEL", "3"))
 MAX_TOTAL_CHANNELS = int(os.environ.get("MAX_TOTAL_CHANNELS", "600"))
+
+# 输出目录与运行模式
+OUTPUT_DIR = os.environ.get("OUTPUT_DIR", "output")
+ONLY_TVBOX = os.environ.get("ONLY_TVBOX", "0") == "1"  # 只生成 TVBox 配置，跳过 IPTV 拉取与测活
+
+# type=3 爬虫站（XBPQ / drpy）健康检查参数
+SPIDER_CHECK = os.environ.get("SPIDER_CHECK", "1") == "1"
+SPIDER_TIMEOUT = float(os.environ.get("SPIDER_TIMEOUT", "6.0"))
+SPIDER_WORKERS = int(os.environ.get("SPIDER_WORKERS", "24"))
+SPIDER_BUDGET = float(os.environ.get("SPIDER_BUDGET", "180"))  # 整个爬虫检查的总时间预算（秒）
+SPIDER_DROP_AFTER = int(os.environ.get("SPIDER_DROP_AFTER", "2"))  # 连续多少个「不同日期」的运行判定 dead 才剔除
+SPIDER_VALVE_RATIO = float(os.environ.get("SPIDER_VALVE_RATIO", "0.85"))
+HEALTH_TODAY = os.environ.get("HEALTH_TODAY", "")  # 测试用：覆盖「今天」的日期 (YYYY-MM-DD)
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -201,6 +220,735 @@ def check_cms_site(site: dict) -> tuple[float, dict] | None:
     return None
 
 
+# ---------------------------------------------------------------------------
+# type=3 爬虫站健康检查
+#
+# 结果分三类：
+#   ok      主页可访问且不是停放/出售页
+#   dead    确定已死：域名 NXDOMAIN、停放/出售/广告跳转页、规则文件 404/410/无法解析
+#           （主页 404/410 不算：drpy 规则的 host 常是 API 服务器，根路径本来就 404，站点照样能用）
+#   unknown 不确定：超时、连接重置/拒绝、TLS 错误、403/429/5xx、Cloudflare/验证码挑战页等
+#           （这些与出口 IP/地区相关，Actions 在美国机房，用户在国内），永远不会因 unknown 剔除
+# 只有连续 SPIDER_DROP_AFTER 个不同日期的运行都判定 dead 才剔除，状态持久化在 site_health.json。
+# ---------------------------------------------------------------------------
+
+SPIDER_HEADERS = {
+    "User-Agent": HEADERS["User-Agent"],
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+}
+HOMEPAGE_MAX_BYTES = 64 * 1024
+RULE_MAX_BYTES = 1024 * 1024
+
+# 停放/出售/广告跳转落地页所在主机（匹配最终跳转主机、重定向链以及页面内 JS/meta 跳转目标）
+PARKED_HOST_RE = re.compile(
+    r"(^|\.)("
+    r"sedoparking\.com|sedo\.com|dan\.com|afternic\.com|hugedomains\.com|bodis\.com|"
+    r"parkingcrew\.net|parklogic\.com|above\.com|undeveloped\.com|buydomains\.com|"
+    r"domainmarket\.com|sav\.com|efty\.com|atom\.com|squadhelp\.com|aipages\.dev|"
+    r"domainnamesales\.com|perfectdomain\.com|brandbucket\.com|namebright\.com|"
+    r"dynadot\.com|uniregistry\.com|epik\.com|parked\.com|parkingpage\.namecheap\.com|"
+    r"forsale\.godaddy\.com|afternic\.godaddy\.com|domainlore\.uk|smartname\.com|"
+    r"skenzo\.com|voodoo\.com|trafficparking\.com|searchhounds\.com|dsultra\.com"
+    r")$"
+    r"|^ww\d+\."  # ww25.example.com / ww547.example.com 一类的停放跳转子域
+    r"|^gotowww\.",
+    re.I,
+)
+
+# 页面正文中出现即判定为停放/出售页的标记（只用强特征，避免误判正常站）
+PARKED_BODY_MARKERS = [
+    "sedoparking", "parkingcrew", "bodis.com", "parklogic", "dan.com/buy-domain",
+    "afternic.com", "hugedomains.com", "gotowww.aipages.dev", "aipages.dev",
+    "window.location.replace(\"/lander\")", "window.location.href=\"/lander\"",
+    "window.location.href = \"/lander\"", "location.replace('/lander')",
+    "this domain is for sale", "this domain may be for sale", "the domain is for sale",
+    "domain is for sale", "buy this domain", "this domain name is for sale", "is for sale</h1>",
+    "purchase this domain", "abovedomains.com", "forsale.min.js",
+    "domain has been registered", "domain parking", "parked free", "is parked free",
+    "this domain is parked", "domain is parked", "parked domain",
+    "域名出售", "域名正在出售", "此域名出售", "该域名出售", "本域名出售", "域名转让",
+    "此域名可出售", "该域名可出售", "域名停放", "域名已过期", "domain has expired",
+]
+
+# 停放页常见的 JS 跳转：/?ch=1&js=<JWT>（随后跳到 ww547.<域名> 一类停放子域）；广告联盟跳转 /go/<id>?subid1=<原域名>
+PARKED_BODY_RE = re.compile(r"location\.(?:replace|href)\s*\(?\s*=?\s*['\"][^'\"]*[?&]ch=1&js=eyj", re.I)
+AD_REDIRECT_URL_RE = re.compile(r"/go/\d+\?subid1=", re.I)
+
+# Cloudflare / 验证码挑战页标记：这类页面与出口 IP 相关，一律 unknown
+# 正文只用强特征；「验证码/captcha」这类宽泛词只在 <title> 或最终 URL 里匹配，避免普通页面里的脚本名误判
+CHALLENGE_BODY_MARKERS = [
+    "cf-browser-verification", "challenge-platform", "cf_chl_", "cf-chl-", "/cdn-cgi/challenge",
+    "attention required! | cloudflare", "ddos-guard", "正在验证您的浏览器",
+]
+CHALLENGE_TITLE_MARKERS = [
+    "just a moment", "checking your browser", "attention required", "captcha", "security check",
+    "ddos", "验证", "人机", "安全校验", "安全检查",
+]
+CHALLENGE_URL_RE = re.compile(r"captcha|/verify|challenge", re.I)
+_TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
+
+_REDIRECT_TARGET_RE = re.compile(
+    r"(?:location(?:\.href)?\s*=\s*|location\.(?:replace|assign)\(\s*|"
+    r"http-equiv=[\"']?refresh[\"']?[^>]*?url=)[\"']?(https?://[^\"'>\s)]+|//[^\"'>\s)]+)",
+    re.I,
+)
+
+
+def iri_to_uri(url: str) -> str:
+    """把含中文路径/中文域名的 URL 转成 urllib 可用的 ASCII URL（保留已有的 %XX 转义）"""
+    parts = urllib.parse.urlsplit(url.strip())
+    host = parts.hostname or ""
+    try:
+        host_ascii = host.encode("idna").decode("ascii") if host else ""
+    except UnicodeError:
+        host_ascii = urllib.parse.quote(host)
+    netloc = host_ascii
+    if parts.port:
+        netloc += f":{parts.port}"
+    if parts.username:
+        cred = urllib.parse.quote(parts.username)
+        if parts.password:
+            cred += ":" + urllib.parse.quote(parts.password)
+        netloc = f"{cred}@{netloc}"
+    path = urllib.parse.quote(parts.path, safe="/%:@!$&'()*+,;=-._~")
+    query = urllib.parse.quote(parts.query, safe="=&%:/?+,;@!$'()*-._~")
+    return urllib.parse.urlunsplit((parts.scheme, netloc, path or "/", query, ""))
+
+
+def url_host(url: str) -> str:
+    try:
+        return (urllib.parse.urlsplit(url).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return ""
+
+
+def is_parked_host(host: str) -> bool:
+    return bool(host) and bool(PARKED_HOST_RE.search(host))
+
+
+class _RecordingRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """记录重定向链，即便跳转目标解析失败也能识别「跳到停放页」"""
+
+    def __init__(self):
+        super().__init__()
+        self.chain: list[str] = []
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        self.chain.append(newurl)
+        try:
+            newurl = iri_to_uri(newurl)
+        except ValueError:
+            pass
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_SSL_CTX: ssl.SSLContext | None = None
+
+
+def _ssl_context() -> ssl.SSLContext:
+    """共享一个 SSL 上下文（每次新建都要重新加载 CA 证书，CPU 开销很大）"""
+    global _SSL_CTX
+    if _SSL_CTX is None:
+        _SSL_CTX = ssl.create_default_context()
+    return _SSL_CTX
+
+
+def http_get(url: str, max_bytes: int, timeout: float = SPIDER_TIMEOUT) -> dict:
+    """GET 请求，最多读取 max_bytes。返回 {status, final_url, chain, body}，网络异常向上抛出。"""
+    handler = _RecordingRedirectHandler()
+    opener = urllib.request.build_opener(handler, urllib.request.HTTPSHandler(context=_ssl_context()))
+    req = urllib.request.Request(iri_to_uri(url), headers=SPIDER_HEADERS, method="GET")
+    deadline = time.monotonic() + timeout * 2  # 防止「慢速滴流」响应拖住线程
+
+    def read_limited(fp) -> bytes:
+        chunks, total = [], 0
+        while total < max_bytes and time.monotonic() < deadline:
+            chunk = fp.read(min(16384, max_bytes - total))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+        return b"".join(chunks)
+
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            body = read_limited(resp)
+            return {"status": resp.status, "final_url": resp.geturl(), "chain": handler.chain, "body": body}
+    except urllib.error.HTTPError as e:
+        try:
+            body = read_limited(e) if e.fp else b""
+        except Exception:
+            body = b""
+        return {"status": e.code, "final_url": e.geturl() or url, "chain": handler.chain, "body": body}
+    except Exception as e:
+        e.redirect_chain = handler.chain  # type: ignore[attr-defined]
+        raise
+
+
+def decode_body(raw: bytes) -> str:
+    for enc in ("utf-8-sig", "gb18030"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("latin-1", errors="replace")
+
+
+def classify_dns_error(err: BaseException) -> tuple[str, str]:
+    """只有 EAI_NONAME（域名不存在）才算 dead；EAI_AGAIN 等临时失败算 unknown"""
+    if isinstance(err, socket.gaierror) and err.errno == socket.EAI_NONAME:
+        return "dead", "dns_nxdomain"
+    return "unknown", "dns_error"
+
+
+def classify_exception(err: BaseException) -> tuple[str, str]:
+    """网络异常一律 unknown，仅细分原因"""
+    reason = err.reason if isinstance(err, urllib.error.URLError) else err
+    chain = getattr(err, "redirect_chain", None) or []
+    if any(is_parked_host(url_host(u)) for u in chain):
+        return "dead", "parked_redirect"
+    if isinstance(reason, (socket.timeout, TimeoutError)) or "timed out" in str(reason).lower():
+        return "unknown", "timeout"
+    if isinstance(reason, (ssl.SSLError, ssl.CertificateError)) or "ssl" in str(reason).lower():
+        return "unknown", "tls_error"
+    if isinstance(reason, ConnectionRefusedError):
+        return "unknown", "conn_refused"
+    if isinstance(reason, (ConnectionResetError, ConnectionAbortedError, http.client.RemoteDisconnected)):
+        return "unknown", "conn_reset"
+    if isinstance(reason, socket.gaierror):
+        return "unknown", "dns_error"  # 重定向目标解析失败等，保守处理
+    if isinstance(reason, OSError):
+        return "unknown", "conn_error"
+    return "unknown", "error"
+
+
+def classify_http(status: int, final_url: str, chain: list[str], body: bytes) -> tuple[str, str]:
+    """根据 HTTP 响应判定 ok / dead / unknown"""
+    urls = list(chain) + [final_url]
+    if any(is_parked_host(url_host(u)) for u in urls) or any(AD_REDIRECT_URL_RE.search(u) for u in urls):
+        return "dead", "parked_redirect"
+    text = decode_body(body[:HOMEPAGE_MAX_BYTES]).lower() if body else ""
+    m_title = _TITLE_RE.search(text)
+    title = m_title.group(1).strip() if m_title else ""
+    if (any(m in text for m in CHALLENGE_BODY_MARKERS)
+            or any(m in title for m in CHALLENGE_TITLE_MARKERS)
+            or any(CHALLENGE_URL_RE.search(u.split("//", 1)[-1].partition("/")[2]) for u in urls)):
+        return "unknown", "challenge"
+    if status >= 400:
+        return "unknown", f"http_{status}"
+    if any(m.lower() in text for m in PARKED_BODY_MARKERS) or PARKED_BODY_RE.search(text):
+        return "dead", "parked_page"
+    for m in _REDIRECT_TARGET_RE.finditer(text):
+        target = m.group(1)
+        if target.startswith("//"):
+            target = "http:" + target
+        if is_parked_host(url_host(target)):
+            return "dead", "parked_redirect"
+    if not body:
+        return "unknown", "empty_body"
+    return "ok", f"http_{status}"
+
+
+def lenient_json_loads(text: str):
+    """宽松解析 TVBox 规则 JSON：BOM、// 与 /* */ 注释、非法 \\& 转义、尾随逗号、字符串内控制字符"""
+    text = text.lstrip("\ufeff")
+    out: list[str] = []
+    i, n = 0, len(text)
+    in_str = False
+    while i < n:
+        c = text[i]
+        if in_str:
+            if c == "\\":
+                nxt = text[i + 1] if i + 1 < n else ""
+                if nxt and nxt in '"\\/bfnrtu':
+                    out.append(c + nxt)
+                    i += 2
+                    continue
+                out.append("\\\\")  # 非法转义（如 \&）当作字面反斜杠
+                i += 1
+                continue
+            if c == '"':
+                in_str = False
+            out.append(c)
+            i += 1
+            continue
+        if c == '"':
+            in_str = True
+            out.append(c)
+            i += 1
+            continue
+        if c == "/" and i + 1 < n and text[i + 1] == "/":
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        if c == "/" and i + 1 < n and text[i + 1] == "*":
+            j = text.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            continue
+        out.append(c)
+        i += 1
+    cleaned = re.sub(r",(\s*[}\]])", r"\1", "".join(out))
+    return json.loads(cleaned, strict=False)
+
+
+def strip_js_comments(text: str) -> str:
+    """粗略去除 JS 注释（跳过字符串字面量，保证 'https://' 不被误删）"""
+    out: list[str] = []
+    i, n = 0, len(text)
+    quote = ""
+    while i < n:
+        c = text[i]
+        if quote:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if c == quote or (c == "\n" and quote != "`"):
+                quote = ""
+            i += 1
+            continue
+        if c in "'\"`":
+            quote = c
+            out.append(c)
+            i += 1
+            continue
+        if c == "/" and i + 1 < n and text[i + 1] == "/":
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        if c == "/" and i + 1 < n and text[i + 1] == "*":
+            j = text.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+_HTTP_URL_RE = re.compile(r"https?://[^\s\"'`<>{}\\|^#$]+", re.I)
+
+
+def _homepage_from(url: str) -> str:
+    m = _HTTP_URL_RE.search(url or "")
+    if not m:
+        return ""
+    found = m.group(0)
+    parts = urllib.parse.urlsplit(found)
+    if not parts.hostname:
+        return ""
+    return found
+
+
+def xbpq_homepage(rule) -> str:
+    """XBPQ 规则：取 主页url，没有则用 分类url 的 scheme+host"""
+    if not isinstance(rule, dict):
+        return ""
+    home = _homepage_from(str(rule.get("主页url") or "").strip())
+    if home:
+        return home
+    cate = _homepage_from(str(rule.get("分类url") or "").strip())
+    if cate:
+        p = urllib.parse.urlsplit(cate)
+        return f"{p.scheme}://{p.netloc}/"
+    return ""
+
+
+_JS_HOST_RE = re.compile(r"\bhost\s*:\s*(['\"`])\s*(https?://[^'\"`\s]+)\s*\1", re.I)
+_JS_URL_FIELD_RE = re.compile(r"\b(?:host|url|homeUrl)\s*:\s*['\"`]\s*(https?://[^'\"`\s]+)", re.I)
+
+
+def drpy_homepage(js_text: str) -> str:
+    """drpy 规则：host:'https://…'，否则 host/url 字段中第一个绝对地址"""
+    code = strip_js_comments(js_text)
+    m = _JS_HOST_RE.search(code) or _JS_URL_FIELD_RE.search(code)
+    if not m:
+        return ""
+    url = m.group(m.lastindex or 1)
+    p = urllib.parse.urlsplit(url)
+    if not p.hostname:
+        return ""
+    return url if "{" not in url else f"{p.scheme}://{p.netloc}/"
+
+
+def looks_like_html(text: str) -> bool:
+    head = text.lstrip()[:512].lower()
+    return head.startswith("<!doctype html") or head.startswith("<html") or "<head" in head[:200]
+
+
+def direct_github_url(url: str) -> str:
+    """gh-proxy 等代理地址还原为 raw.githubusercontent.com 直链，用于二次确认规则 404"""
+    if url_host(url) == "raw.githubusercontent.com":
+        return ""
+    m = re.search(r"(?:https?://|/)(raw\.githubusercontent\.com/.+)$", url)
+    return f"https://{m.group(1)}" if m else ""
+
+
+def spider_kind(site: dict) -> str:
+    """返回 xbpq / drpy / ''（不检查）"""
+    if site.get("type") != 3:
+        return ""
+    api = str(site.get("api") or "")
+    ext = site.get("ext")
+    if not isinstance(ext, str) or not ext.strip().startswith(("http://", "https://")):
+        return ""
+    if api == "csp_XBPQ":
+        return "xbpq"
+    if "drpy" in api.lower() and api.lower().split("?")[0].endswith(".js"):
+        return "drpy"
+    return ""
+
+
+def _fetch_rule_once(url: str) -> tuple[str, str, str]:
+    """返回 (state, payload, reason)：state=body 时 payload 是正文；否则 state 为 dead/unknown"""
+    try:
+        r = http_get(url, RULE_MAX_BYTES)
+    except Exception as e:
+        st, rs = classify_exception(e)
+        return "unknown", "", f"rule_{rs}"
+    if r["status"] in (404, 410):
+        return "dead", "", f"rule_http_{r['status']}"
+    if r["status"] >= 400:
+        return "unknown", "", f"rule_http_{r['status']}"
+    return "body", decode_body(r["body"]), ""
+
+
+def fetch_rule(ext_url: str, kind: str) -> tuple[str, str, str]:
+    """下载并解析规则文件，返回 (state, homepage, reason)。
+    state: host（拿到主页地址）/ nohost（解析成功但无法确定主页，保持不动）/ dead / unknown。
+    经代理下载判定为 dead 时，再用 GitHub 直链确认一次，避免代理故障导致误删。"""
+
+    def parse(text: str) -> tuple[str, str, str]:
+        if not text.strip():
+            return "dead", "", "rule_empty"
+        if looks_like_html(text):
+            return "unknown", "", "rule_html"  # 代理错误页之类，不能据此判死
+        if kind == "xbpq":
+            try:
+                rule = lenient_json_loads(text)
+            except ValueError:
+                return "dead", "", "rule_unparsable"
+            if not isinstance(rule, dict):
+                return "dead", "", "rule_unparsable"
+            home = xbpq_homepage(rule)
+        else:
+            if "rule" not in text and "host" not in text:
+                return "dead", "", "rule_unparsable"
+            home = drpy_homepage(text)
+        if not home:
+            return "nohost", "", "no_host"
+        return "host", home, ""
+
+    st, body, reason = _fetch_rule_once(ext_url)
+    result = parse(body) if st == "body" else (st, "", reason)
+    if result[0] in ("dead", "unknown"):
+        direct = direct_github_url(ext_url)
+        if direct:
+            st2, body2, reason2 = _fetch_rule_once(direct)
+            result2 = parse(body2) if st2 == "body" else (st2, "", reason2)
+            if result2[0] in ("host", "nohost"):
+                return result2
+            if result[0] == "dead" and result2[0] != "dead":
+                return result2  # 直链无法确认，降级为 unknown
+            if result[0] == "unknown" and result2[0] == "dead":
+                return result2  # 代理不通但直链确认 404
+    return result
+
+
+def resolve_host(host: str) -> tuple[str, str] | None:
+    """DNS 检查：None 表示可解析；NXDOMAIN 会间隔 1 秒复查一次"""
+    try:
+        host_ascii = host.encode("idna").decode("ascii")
+    except UnicodeError:
+        host_ascii = host
+    for attempt in range(2):
+        try:
+            socket.getaddrinfo(host_ascii, 443, type=socket.SOCK_STREAM)
+            return None
+        except socket.gaierror as e:
+            st = classify_dns_error(e)
+            if st[0] != "dead" or attempt == 1:
+                return st
+            time.sleep(1.0)
+        except (UnicodeError, ValueError):
+            return "unknown", "dns_error"
+    return "unknown", "dns_error"
+
+
+def dns_is_reliable() -> bool:
+    """对照组：知名域名应能解析，否则本轮的 NXDOMAIN 结论不可信"""
+    good = 0
+    for h in ("github.com", "www.baidu.com", "www.cloudflare.com"):
+        try:
+            socket.getaddrinfo(h, 443, type=socket.SOCK_STREAM)
+            good += 1
+        except socket.gaierror as e:
+            if e.errno == socket.EAI_NONAME:
+                return False  # 解析器把真实存在的域名报成 NXDOMAIN
+        except OSError:
+            pass
+    return good >= 2
+
+
+def http_is_reliable() -> bool:
+    """对照组：知名网站至少一个能正常返回，否则本轮出口网络有问题"""
+    for url in ("https://www.baidu.com/", "https://github.com/", "https://www.cloudflare.com/"):
+        try:
+            if http_get(url, 1024)["status"] < 500:
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def check_homepage(url: str) -> tuple[str, str]:
+    host = url_host(url)
+    if not host:
+        return "unknown", "bad_url"
+    if not re.fullmatch(r"[\d.]+|\[?[0-9a-f:]+\]?", host):
+        dns = resolve_host(host)
+        if dns is not None:
+            return dns
+    try:
+        r = http_get(url, HOMEPAGE_MAX_BYTES)
+    except Exception as e:
+        return classify_exception(e)
+    return classify_http(r["status"], r["final_url"], r["chain"], r["body"])
+
+
+def site_state_ids(sites: list) -> dict[int, str]:
+    """state 的 key：站点 key；底座里 key 重复时用 key@ext 区分"""
+    counts: dict[str, int] = {}
+    for s in sites:
+        if isinstance(s, dict):
+            k = str(s.get("key") or s.get("name") or "")
+            counts[k] = counts.get(k, 0) + 1
+    ids: dict[int, str] = {}
+    for s in sites:
+        if isinstance(s, dict):
+            k = str(s.get("key") or s.get("name") or "")
+            ids[id(s)] = k if counts[k] == 1 else f"{k}@{s.get('ext', '')}"
+    return ids
+
+
+def run_spider_checks(sites: list) -> tuple[dict[int, tuple[str, str]], dict]:
+    """并发检查所有可检查的 type=3 站点，返回 ({id(site): (status, reason)}, 统计信息)"""
+    t0 = time.monotonic()
+    deadline = t0 + SPIDER_BUDGET
+    targets = [(s, spider_kind(s)) for s in sites if isinstance(s, dict) and spider_kind(s)]
+    results: dict[int, tuple[str, str]] = {}
+    stats = {"dns_reliable": True, "budget_exceeded": False}
+    if not targets:
+        return results, stats
+
+    _ssl_context()  # 在线程启动前初始化，避免并发重复创建
+    dns_ok = dns_is_reliable()
+    stats["dns_reliable"] = dns_ok
+    stats["http_reliable"] = http_is_reliable()
+
+    def run_phase(fn, keys: list) -> dict:
+        out: dict = {}
+        ex = concurrent.futures.ThreadPoolExecutor(max_workers=SPIDER_WORKERS)
+        futs = {ex.submit(fn, k): k for k in keys}
+        remaining = max(0.0, deadline - time.monotonic())
+        done, not_done = concurrent.futures.wait(futs, timeout=remaining)
+        for f in done:
+            try:
+                out[futs[f]] = f.result()
+            except Exception:
+                out[futs[f]] = None
+        if not_done:
+            stats["budget_exceeded"] = True
+        ex.shutdown(wait=False, cancel_futures=True)
+        return out
+
+    # 阶段 1：下载规则文件（按 URL 去重）
+    rule_keys = sorted({(s["ext"].strip(), kind) for s, kind in targets})
+    rule_res = run_phase(lambda k: fetch_rule(k[0], k[1]), rule_keys)
+
+    # 阶段 2：检查站点主页（按 URL 去重）
+    homepages = sorted({r[1] for r in rule_res.values() if r and r[0] == "host"})
+    home_res = run_phase(check_homepage, homepages)
+
+    for s, kind in targets:
+        r = rule_res.get((s["ext"].strip(), kind))
+        if r is None:
+            results[id(s)] = ("unchecked", "budget", "")
+            continue
+        state, home, reason = r
+        if state in ("dead", "unknown"):
+            results[id(s)] = (state, reason)
+        elif state == "nohost":
+            results[id(s)] = ("skip", reason)
+        else:
+            h = home_res.get(home)
+            if h is None:
+                results[id(s)] = ("unchecked", "budget")
+            elif h == ("dead", "dns_nxdomain") and not dns_ok:
+                results[id(s)] = ("unknown", "dns_unreliable")
+            else:
+                results[id(s)] = h
+        s_home = home if state == "host" else ""
+        results[id(s)] = results[id(s)] + (s_home,)
+    stats["elapsed_s"] = round(time.monotonic() - t0, 1)
+    stats["rule_files"] = len(rule_keys)
+    stats["homepages"] = len(homepages)
+    return results, stats
+
+
+def load_health_state(path: str) -> dict:
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict) and isinstance(data.get("sites"), dict):
+            return data
+    except (OSError, ValueError):
+        pass
+    return {"version": 1, "sites": {}}
+
+
+def update_health_state(state: dict, sites: list, results: dict, today: str, stats: dict) -> tuple[set[int], dict]:
+    """根据本轮结果更新持久化状态，返回 (应剔除站点的 id 集合, summary)"""
+    ids = site_state_ids(sites)
+    old = state.get("sites", {})
+    new: dict[str, dict] = {}
+    checked = [r for r in results.values() if r[0] in ("ok", "dead", "unknown")]
+    bad = sum(1 for r in checked if r[0] in ("dead", "unknown"))
+    unknown = sum(1 for r in checked if r[0] == "unknown")
+    bad_ratio = bad / len(checked) if checked else 0.0
+    unknown_ratio = unknown / len(checked) if checked else 0.0
+    # 「上一轮 ok 的站点」本轮变坏的比例：底座里本来就有大量死站，整体异常比例天然很高，
+    # 用上一轮 ok 的站点作对照组更能区分「网络故障」与「站点真的死了」
+    prev_ok = [r for s in sites if isinstance(s, dict) and id(s) in results
+               and old.get(ids[id(s)], {}).get("status") == "ok"
+               for r in [results[id(s)]] if r[0] in ("ok", "dead", "unknown")]
+    prev_ok_bad_ratio = (sum(1 for r in prev_ok if r[0] != "ok") / len(prev_ok)) if len(prev_ok) >= 5 else None
+    valve_reasons = []
+    if checked and not stats.get("dns_reliable", True):
+        valve_reasons.append("对照域名 DNS 解析失败")
+    if checked and not stats.get("http_reliable", True):
+        valve_reasons.append("对照网站 HTTP 不可达")
+    if checked and unknown_ratio > SPIDER_VALVE_RATIO:
+        valve_reasons.append(f"unknown 比例 {unknown_ratio:.0%}")
+    if checked and bad_ratio > SPIDER_VALVE_RATIO and (prev_ok_bad_ratio is None or prev_ok_bad_ratio > 0.5):
+        valve_reasons.append(f"dead+unknown 比例 {bad_ratio:.0%}"
+                             + (f"，上轮 ok 的站点 {prev_ok_bad_ratio:.0%} 变坏" if prev_ok_bad_ratio is not None else ""))
+    valve = bool(valve_reasons)
+
+    drop_ids: set[int] = set()
+    counts: dict[str, int] = {}
+    reasons: dict[str, int] = {}
+    dropped_list, pending_list = [], []
+    for s in sites:
+        if not isinstance(s, dict) or id(s) not in results:
+            continue
+        sid = ids[id(s)]
+        status, reason, home = results[id(s)]
+        prev = old.get(sid, {})
+        e = {
+            "name": str(s.get("name", "")).strip(),
+            "api": s.get("api", ""),
+            "ext": s.get("ext", ""),
+            "homepage": home or prev.get("homepage", ""),
+            "status": status,
+            "reason": reason,
+            "consecutive_dead": int(prev.get("consecutive_dead", 0)),
+            "consecutive_ok": int(prev.get("consecutive_ok", 0)),
+            "dropped": bool(prev.get("dropped", False)),
+            "first_seen": prev.get("first_seen", today),
+            "last_seen": today,
+            "last_dead_date": prev.get("last_dead_date", ""),
+        }
+        if status == "ok":
+            if prev.get("last_ok_date") != today:
+                e["consecutive_ok"] += 1
+            e["last_ok_date"] = today
+            e["consecutive_dead"] = 0
+            e["dropped"] = False  # 恢复后重新加入
+        elif status == "dead":
+            e["consecutive_ok"] = 0
+            if not valve and e["last_dead_date"] != today:  # 同一天重复运行不累计
+                e["consecutive_dead"] += 1
+                e["last_dead_date"] = today
+        elif status == "unknown":
+            e["consecutive_ok"] = 0
+            if not e["dropped"]:
+                e["consecutive_dead"] = 0  # 不确定结果打断连续 dead 计数
+        elif status == "skip":
+            e["consecutive_dead"] = 0
+            e["dropped"] = False  # 规则已无法确定主页：按要求保持原样，不再剔除
+        # unchecked（超出时间预算）：保持计数与剔除状态不变
+        if not e["dropped"] and not valve and status == "dead" and e["consecutive_dead"] >= SPIDER_DROP_AFTER:
+            e["dropped"] = True
+            e["dropped_date"] = today
+        if e["dropped"]:
+            e.setdefault("dropped_date", prev.get("dropped_date", today))
+            drop_ids.add(id(s))
+            dropped_list.append({"key": sid, "name": e["name"], "reason": reason,
+                                 "status": status, "since": e["dropped_date"]})
+        elif status == "dead":
+            pending_list.append({"key": sid, "name": e["name"], "reason": reason,
+                                 "consecutive_dead": e["consecutive_dead"]})
+        e["last_ok_date"] = e.get("last_ok_date", prev.get("last_ok_date", ""))
+        new[sid] = e
+        counts[status] = counts.get(status, 0) + 1
+        reasons[f"{status}:{reason}"] = reasons.get(f"{status}:{reason}", 0) + 1
+
+    summary = {
+        "date": today,
+        "checked": len(checked),
+        "counts": dict(sorted(counts.items())),
+        "reasons": dict(sorted(reasons.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "bad_ratio": round(bad_ratio, 3),
+        "unknown_ratio": round(unknown_ratio, 3),
+        "prev_ok_bad_ratio": None if prev_ok_bad_ratio is None else round(prev_ok_bad_ratio, 3),
+        "safety_valve": valve,
+        "safety_valve_reasons": valve_reasons,
+        "dns_reliable": stats.get("dns_reliable", True),
+        "http_reliable": stats.get("http_reliable", True),
+        "budget_exceeded": stats.get("budget_exceeded", False),
+        "elapsed_s": stats.get("elapsed_s", 0),
+        "dropped": dropped_list,
+        "pending_dead": pending_list,
+    }
+    state["version"] = 1
+    state["sites"] = dict(sorted(new.items()))  # 自动裁剪已不在底座里的站点
+    state["summary"] = summary
+    return drop_ids, summary
+
+
+def apply_spider_health(base_cfg: dict, today: str) -> dict[int, int]:
+    """检查底座 type=3 站点、更新 site_health.json 并剔除连续 dead 的站点；返回排序用的健康等级"""
+    sites = base_cfg.get("sites", [])
+    path = os.path.join(OUTPUT_DIR, "site_health.json")
+    state = load_health_state(path)
+    print(f"[INFO] 正在检查 {sum(1 for s in sites if isinstance(s, dict) and spider_kind(s))} 个 type=3 爬虫站 "
+          f"(workers={SPIDER_WORKERS}, timeout={SPIDER_TIMEOUT}s, budget={SPIDER_BUDGET:.0f}s)...")
+    results, stats = run_spider_checks(sites)
+    drop_ids, summary = update_health_state(state, sites, results, today, stats)
+
+    print(f"[INFO] 爬虫站检查完成，耗时 {summary['elapsed_s']}s，结果: {summary['counts']}"
+          f"{' (超出时间预算)' if summary['budget_exceeded'] else ''}")
+    for k, v in summary["reasons"].items():
+        print(f"       {k}: {v}")
+    if summary["safety_valve"]:
+        print(f"[WARN] 安全阀触发（{'；'.join(summary['safety_valve_reasons'])}），本轮不累计 dead、不新增剔除")
+    if summary["pending_dead"]:
+        print(f"[INFO] 首次/未满 {SPIDER_DROP_AFTER} 天判定 dead（暂不剔除）: {len(summary['pending_dead'])} 个")
+    print(f"[INFO] 剔除失效爬虫站 {len(summary['dropped'])} 个:")
+    for d in summary["dropped"]:
+        print(f"       - {d['name']} ({d['key']}): {d['reason']} [自 {d['since']}]")
+
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False, indent=2)
+
+    base_cfg["sites"] = [s for s in sites if id(s) not in drop_ids]
+    rank_of = {"ok": 0, "skip": 1, "unchecked": 1, "unknown": 2, "dead": 3}
+    return {sid: rank_of.get(r[0], 1) for sid, r in results.items()}
+
+
 def resolve_rel_url(val: str, base_url: str) -> str:
     """将 ./ 开头的相对路径转为基于原配置 URL 的绝对路径，保留 ;md5; 等后缀"""
     if not isinstance(val, str) or not val.startswith("./"):
@@ -229,7 +977,7 @@ def fix_relative_paths(cfg: dict, base_url: str) -> dict:
     return cfg
 
 
-def build_all_in_one_tvbox(noimank_urls: list[dict], custom_lives: list[dict]) -> dict:
+def build_all_in_one_tvbox(noimank_urls: list[dict], custom_lives: list[dict], today: str = "") -> dict:
     """以主力点播线路为底座，注入每日测活 IPTV 直播源，并跨仓补充测活后的优质 CMS 采集站"""
     base_cfg = None
     base_name = ""
@@ -271,6 +1019,13 @@ def build_all_in_one_tvbox(noimank_urls: list[dict], custom_lives: list[dict]) -
             "flags": ["youku", "qq", "iqiyi", "qiyi", "letv", "sohu", "tudou", "pptv", "mgtv", "wasu"],
         }
 
+    # 检查底座里的 type=3 爬虫站（XBPQ / drpy），剔除连续多日确定已死的站点
+    health_rank: dict[int, int] = {}
+    if SPIDER_CHECK and base_cfg.get("sites"):
+        if not today:
+            today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+        health_rank = apply_spider_health(base_cfg, today)
+
     # 并发测活跨仓提取的 CMS 采集站，只保留响应最快的前 5 个（避免过多采集站拖慢或污染搜索）
     if extra_cms_candidates:
         print(f"[INFO] 正在测活 {len(extra_cms_candidates)} 个跨仓 CMS 采集站...")
@@ -305,7 +1060,8 @@ def build_all_in_one_tvbox(noimank_urls: list[dict], custom_lives: list[dict]) -
         s for s in base_cfg.get("sites", [])
         if isinstance(s, dict) and "官源" not in str(s.get("name", ""))
     ]
-    raw_sites.sort(key=site_priority)
+    # 同一优先级内：本轮检查 ok 的爬虫站 > 未检查 > unknown；type=0/1 站点等级恒为 0，相对顺序不变
+    raw_sites.sort(key=lambda s: (site_priority(s), health_rank.get(id(s), 0) if s.get("type") == 3 else 0))
     base_cfg["sites"] = raw_sites
 
     # 将自建每日测活 IPTV 直播源置顶注入 lives
@@ -314,11 +1070,8 @@ def build_all_in_one_tvbox(noimank_urls: list[dict], custom_lives: list[dict]) -
     return base_cfg
 
 
-def main():
-    tz_cn = timezone(timedelta(hours=8))
-    now_str = datetime.now(tz_cn).strftime("%Y-%m-%d %H:%M:%S")
-    print(f"=== 开始更新 IPTV & TVBox 源 ({now_str} CST) ===")
-
+def update_iptv(now_str: str) -> int:
+    """拉取、测活并写出 live.m3u / live.txt，返回写入的直播源条数"""
     raw_items: list[tuple[str, str, str]] = []
     for src in IPTV_SOURCES:
         print(f"[INFO] 正在拉取: {src}")
@@ -385,8 +1138,6 @@ def main():
 
     final_items.sort(key=lambda x: (group_order.get(x[0], 99), x[0], x[1]))
 
-    os.makedirs("output", exist_ok=True)
-
     # 1. 生成 live.m3u
     m3u_lines = [
         '#EXTM3U x-tvg-url="https://epg.112114.xyz/pp.xml"',
@@ -395,7 +1146,7 @@ def main():
     for grp, name, url in final_items:
         m3u_lines.append(f'#EXTINF:-1 group-title="{grp}",{name}')
         m3u_lines.append(url)
-    with open("output/live.m3u", "w", encoding="utf-8") as f:
+    with open(os.path.join(OUTPUT_DIR, "live.m3u"), "w", encoding="utf-8") as f:
         f.write("\n".join(m3u_lines) + "\n")
 
     # 2. 生成 live.txt（影视仓/TVBox 通用格式）
@@ -407,8 +1158,24 @@ def main():
         txt_lines.append(f"{grp},#genre#")
         for name, url in chs:
             txt_lines.append(f"{name},{url}")
-    with open("output/live.txt", "w", encoding="utf-8") as f:
+    with open(os.path.join(OUTPUT_DIR, "live.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(txt_lines) + "\n")
+
+    return len(final_items)
+
+
+def main():
+    tz_cn = timezone(timedelta(hours=8))
+    now_str = datetime.now(tz_cn).strftime("%Y-%m-%d %H:%M:%S")
+    today = HEALTH_TODAY or now_str[:10]
+    print(f"=== 开始更新 IPTV & TVBox 源 ({now_str} CST) ===")
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+    if ONLY_TVBOX:
+        print("[INFO] ONLY_TVBOX=1：跳过 IPTV 拉取与测活，仅生成 TVBox 配置")
+        live_count = 0
+    else:
+        live_count = update_iptv(now_str)
 
     # 3. 拉取 noimank 点播多仓列表
     noimank_urls = []
@@ -458,8 +1225,8 @@ def main():
             "playerType": 1,
         },
     ]
-    tvbox_single = build_all_in_one_tvbox(noimank_urls, custom_lives)
-    with open("output/tvbox.json", "w", encoding="utf-8") as f:
+    tvbox_single = build_all_in_one_tvbox(noimank_urls, custom_lives, today)
+    with open(os.path.join(OUTPUT_DIR, "tvbox.json"), "w", encoding="utf-8") as f:
         json.dump(tvbox_single, f, ensure_ascii=False, indent=2)
 
     # 5. 生成 tvbox_multi.json（全能主力仓置顶，其余 noimank 线路作为备用）
@@ -472,11 +1239,119 @@ def main():
         ]
         + noimank_urls
     }
-    with open("output/tvbox_multi.json", "w", encoding="utf-8") as f:
+    with open(os.path.join(OUTPUT_DIR, "tvbox_multi.json"), "w", encoding="utf-8") as f:
         json.dump(tvbox_multi, f, ensure_ascii=False, indent=2)
 
-    print(f"=== 全部生成完成！共写入 {len(final_items)} 条直播源到 output/ ===")
+    print(f"=== 全部生成完成！共写入 {live_count} 条直播源到 {OUTPUT_DIR}/ ===")
+
+
+def _selftest() -> None:
+    """离线自测分类器与状态机：SELFTEST=1 python3 update_sources.py"""
+    nx = socket.gaierror(socket.EAI_NONAME, "Name or service not known")
+    assert classify_dns_error(nx) == ("dead", "dns_nxdomain")
+    assert classify_dns_error(socket.gaierror(socket.EAI_AGAIN, "Temporary failure")) == ("unknown", "dns_error")
+    assert classify_exception(urllib.error.URLError(nx))[0] == "unknown"  # 未经 resolve_host 的 gaierror 不判死
+
+    assert classify_exception(urllib.error.URLError(TimeoutError("timed out"))) == ("unknown", "timeout")
+    assert classify_exception(socket.timeout("timed out")) == ("unknown", "timeout")
+    assert classify_exception(urllib.error.URLError(ConnectionRefusedError(61, "refused"))) == ("unknown", "conn_refused")
+    assert classify_exception(ConnectionResetError(54, "reset")) == ("unknown", "conn_reset")
+    assert classify_exception(urllib.error.URLError(ssl.SSLError(1, "handshake failure")))[0] == "unknown"
+
+    def http(status: int, body: str, final: str = "https://a.example/", chain=None):
+        return classify_http(status, final, chain or [], body.encode("utf-8"))
+
+    # An API host's root path is often 404 while the site works (网易公版影像), so never dead.
+    assert http(404, "<h1>404 Not Found</h1>") == ("unknown", "http_404")
+    assert http(410, "gone") == ("unknown", "http_410")
+    for code in (403, 429, 500, 502, 503, 521):
+        assert http(code, "error")[0] == "unknown", code
+    cf = "<html><head><title>Just a moment...</title></head><body>/cdn-cgi/challenge-platform/</body></html>"
+    assert http(403, cf) == ("unknown", "challenge")
+    assert http(503, cf) == ("unknown", "challenge")
+    assert http(200, "<title>Attention Required! | Cloudflare</title>") == ("unknown", "challenge")
+    assert http(200, "<title>人机验证</title>") == ("unknown", "challenge")
+    assert http(200, "<title>x</title>", final="https://a.example/WAF/VERIFY/CAPTCHA?x=1")[0] == "unknown"
+
+    assert http(200, '<script>window.onload=function(){window.location.href="/lander"}</script>')[0] == "dead"
+    assert http(200, "<title>Loading...</title><script>window.location.replace("
+                     "'https://a.example/?ch=1&js=eyJhbGciOiJIUzI1NiIs&sid=1');</script>")[0] == "dead"
+    assert http(200, "<h1>[a.example] is for sale</h1>")[0] == "dead"
+    assert http(200, "<p>本域名出售，联系 QQ</p>")[0] == "dead"
+    assert http(200, '<script src="https://assets.abovedomains.com/javascript/forsale.min.js"></script>')[0] == "dead"
+    assert http(200, "welcome", final="https://gotowww.aipages.dev/8d/?a.example",
+                chain=["https://gotowww.aipages.dev/8d/?a.example"]) == ("dead", "parked_redirect")
+    assert http(200, "x", final="http://ww547.a.example/?tkn=1", chain=["http://ww547.a.example/?tkn=1"])[0] == "dead"
+    assert http(200, "x", final="https://sedo.com/search/details/?domain=a.example")[0] == "dead"
+    assert http(200, "x", final="https://ads.example/go/3115960?subid1=a.example")[0] == "dead"
+    assert http(200, '<meta http-equiv="refresh" content="0;url=https://www.dan.com/buy-domain/a.example">')[0] == "dead"
+    assert classify_exception(type("E", (Exception,), {"redirect_chain": ["https://www.hugedomains.com/x"]})())[0] == "dead"
+
+    normal = "<html><head><title>某某影视 - 免费在线观看</title><script src='/js/recaptcha-helper.js'></script></head></html>"
+    assert http(200, normal) == ("ok", "http_200")
+    assert http(200, "<title>Loading...</title><div>加载中</div>") == ("ok", "http_200")  # 仅 Loading 不判死
+    assert http(200, "")[0] == "unknown"
+
+    rule = lenient_json_loads('\ufeff{\n // 注释\n "站名": "x", "主页url": "https://h.example/", '
+                              '"数组": "a\\&b", "分类url": "https://c.example/t/{cateId}",\n}')
+    assert xbpq_homepage(rule) == "https://h.example/" and rule["数组"] == "a\\&b"
+    assert xbpq_homepage({"分类url": "https://c.example:8080/t/{cateId}/{catePg}.html"}) == "https://c.example:8080/"
+    assert xbpq_homepage({"主页url": ""}) == ""
+    js = "// host:'https://old.example',\nvar rule={\n  // host:'https://older.example',\n  host:'https://new.example', url:'/t/fyclass'}"
+    assert drpy_homepage(js) == "https://new.example"
+    assert drpy_homepage('var rule={title:"t",host:"http://d.example/",}') == "http://d.example/"
+    assert drpy_homepage("var rule={url:'https://u.example/list/fyclass'}") == "https://u.example/list/fyclass"
+    assert drpy_homepage("var rule={host:'',url:'/x'}") == ""
+    assert direct_github_url("https://gh-proxy.com/raw.githubusercontent.com/a/b/main/x.json") == \
+        "https://raw.githubusercontent.com/a/b/main/x.json"
+    assert spider_kind({"type": 3, "api": "csp_XBPQ", "ext": "https://x/a.json"}) == "xbpq"
+    assert spider_kind({"type": 3, "api": "https://x/drpy2.min.js", "ext": "https://x/a.js"}) == "drpy"
+    assert spider_kind({"type": 3, "api": "csp_AppYsV2", "ext": "https://x/v2/"}) == ""
+    assert spider_kind({"type": 3, "api": "csp_Push", "ext": "https://x/token.txt"}) == ""
+    assert spider_kind({"type": 1, "api": "https://x/api.php/provide/vod/"}) == ""
+
+    # 状态机：连续 2 个不同日期 dead 才剔除；同日重跑不累计；unknown 打断；ok 恢复；安全阀；裁剪
+    a = {"key": "a", "name": "A", "type": 3, "api": "csp_XBPQ", "ext": "https://x/a.json"}
+    b = {"key": "b", "name": "B", "type": 3, "api": "csp_XBPQ", "ext": "https://x/b.json"}
+    c = {"key": "c", "name": "C", "type": 3, "api": "csp_XBPQ", "ext": "https://x/c.json"}
+    sites = [a, b, c]
+    st = {"version": 1, "sites": {"gone": {"status": "dead"}}}
+    ok_stats = {"dns_reliable": True}
+
+    def run(day, ra, rb, rc, stats=ok_stats):
+        res = {id(a): ra + ("",), id(b): rb + ("",), id(c): rc + ("",)}
+        drop, summ = update_health_state(st, sites, res, day, stats)
+        return {s["key"] for s in sites if id(s) in drop}, summ
+
+    D, U, O = ("dead", "dns_nxdomain"), ("unknown", "timeout"), ("ok", "http_200")
+    dropped, summ = run("2026-01-01", D, D, O)
+    assert dropped == set() and "gone" not in st["sites"] and st["sites"]["a"]["consecutive_dead"] == 1
+    dropped, _ = run("2026-01-01", D, D, O)  # 同一天重跑
+    assert dropped == set() and st["sites"]["a"]["consecutive_dead"] == 1
+    dropped, _ = run("2026-01-02", D, U, O)
+    assert dropped == {"a"} and st["sites"]["b"]["consecutive_dead"] == 0
+    dropped, _ = run("2026-01-03", U, D, O)  # 已剔除的站点 unknown 时保持剔除
+    assert dropped == {"a"}
+    dropped, _ = run("2026-01-04", O, D, O)  # a 恢复
+    assert dropped == {"b"} and st["sites"]["a"]["dropped"] is False and st["sites"]["a"]["consecutive_dead"] == 0
+    st2_before = json.dumps(st["sites"]["c"])
+    dropped, summ = run("2026-01-05", D, D, D, {"dns_reliable": False})  # 安全阀：DNS 不可信
+    assert summ["safety_valve"] and dropped == {"b"} and st["sites"]["a"]["consecutive_dead"] == 0
+    assert json.loads(st2_before)["consecutive_dead"] == 0
+    dropped, summ = run("2026-01-06", D, U, O)  # 2/3 异常 < 85%，不触发安全阀
+    assert not summ["safety_valve"] and st["sites"]["a"]["consecutive_dead"] == 1
+    dropped, summ = run("2026-01-07", D, U, U)  # 全部异常且无足够对照组 → 安全阀，a 不累计
+    assert summ["safety_valve"] and st["sites"]["a"]["consecutive_dead"] == 1 and dropped == {"b"}
+    dropped, summ = run("2026-01-08", U, U, U)  # unknown > 85%
+    assert summ["safety_valve"]
+    res_budget = {id(a): ("unchecked", "budget", ""), id(b): O + ("",), id(c): O + ("",)}
+    update_health_state(st, sites, res_budget, "2026-01-09", ok_stats)  # 超预算未检查：不报错、不改计数
+    assert st["sites"]["a"]["status"] == "unchecked"
+    print("SELFTEST OK")
 
 
 if __name__ == "__main__":
-    main()
+    if os.environ.get("SELFTEST"):
+        _selftest()
+    else:
+        main()
