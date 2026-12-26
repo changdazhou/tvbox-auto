@@ -82,6 +82,16 @@
       "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/假低端.json"
     },
     {
+      "key": "饭团",
+      "name": "🍙饭团",
+      "type": 3,
+      "api": "csp_XBPQ",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1,
+      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/饭团.json"
+    },
+    {
       "key": "电影蜜蜂",
       "name": "🐝电影蜜蜂",
       "type": 3,
@@ -162,6 +172,36 @@
       "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/人人影视p.json"
     },
     {
+      "key": "爱看影院",
+      "name": "😐爱看影院 ",
+      "type": 3,
+      "api": "csp_XBPQ",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1,
+      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/爱看影院.json"
+    },
+    {
+      "key": "蓝光",
+      "name": "😙蓝光影院 ",
+      "type": 3,
+      "api": "csp_XBPQ",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1,
+      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/蓝光影院.json"
+    },
+    {
+      "key": "看一看",
+      "name": " ☺看一看 ",
+      "type": 3,
+      "api": "csp_XBPQ",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1,
+      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/看一看.json"
+    },
+    {
       "key": "奇优影视",
       "name": "😮奇优影视",
       "type": 3,
@@ -230,6 +270,13 @@
       "quickSearch": 1,
       "filterable": 1,
       "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/小鸭看看.json"
+    },
+    {
+      "key": "drpy_js_9U电影",
+      "name": "9U电影 ",
+      "type": 3,
+      "api": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/dr/lib/drpy2.min.js",
+      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/dr/js/9U电影.js"
     },
     {
       "key": "drpy_js_8号影院",
@@ -681,16 +728,6 @@
       "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/首播影视.json"
     },
     {
-      "key": "起飞影视",
-      "name": "👐起飞影视",
-      "type": 3,
-      "api": "csp_XBPQ",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1,
-      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/起飞影视.json"
-    },
-    {
       "key": "ok影院",
       "name": "👌ok影院",
       "type": 3,
@@ -736,6 +773,13 @@
       "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/dr/js/南柯电影网.js"
     },
     {
+      "key": "drpy_js_柒之社",
+      "name": " 柒之社 ",
+      "type": 3,
+      "api": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/dr/lib/drpy2.min.js",
+      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/dr/js/柒之社.js"
+    },
+    {
       "key": "drpy_js_路漫漫",
       "name": " 路漫漫 ",
       "type": 3,
@@ -771,21 +815,14 @@
       "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/dr/js/AnFuns.js"
     },
     {
-      "key": "久久美剧网",
-      "name": "🤩久久美剧网",
+      "key": "起飞影视",
+      "name": "👐起飞影视",
       "type": 3,
       "api": "csp_XBPQ",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1,
-      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/久久美剧网.json"
-    },
-    {
-      "key": "drpy_js_柒之社",
-      "name": " 柒之社 ",
-      "type": 3,
-      "api": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/dr/lib/drpy2.min.js",
-      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/dr/js/柒之社.js"
+      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/起飞影视.json"
     },
     {
       "key": "csp_xml_非凡资源",
@@ -1515,16 +1552,18 @@
       ]
     },
     {
+      "key": "索尼",
+      "name": "索尼 ",
+      "type": 1,
+      "api": "https://suoniapi.com/api.php/provide/vod",
+      "searchable": 1,
+      "changeable": 1
+    },
+    {
       "key": "光速",
       "name": "光速 | 采集",
       "type": 1,
       "api": "https://api.guangsuapi.com/api.php/provide/vod/"
-    },
-    {
-      "key": "极速",
-      "name": "极速 | 采集",
-      "type": 1,
-      "api": "https://jszyapicj.com/api.php/provide/vod/"
     },
     {
       "key": "金鹰",
@@ -1533,16 +1572,16 @@
       "api": "https://jyzyapi.com/api.php/provide/vod/"
     },
     {
-      "key": "ikun",
-      "name": "ikun | 采集",
+      "key": "极速",
+      "name": "极速 | 采集",
       "type": 1,
-      "api": "https://ikunzyapi.com/api.php/provide/vod/"
+      "api": "https://jszyapicj.com/api.php/provide/vod/"
     },
     {
-      "key": "豪华",
-      "name": "豪华 | 采集",
+      "key": "新浪",
+      "name": "新浪 | 采集",
       "type": 1,
-      "api": "https://hhzyapi.com/api.php/provide/vod/"
+      "api": "https://api.xinlangapi.com/xinlangapi.php/provide/vod/"
     },
     {
       "key": "drpy_js_喜马拉雅",
@@ -1604,7 +1643,7 @@
   ],
   "lives": [
     {
-      "name": "每日自动更新IPTV (2026-12-25)",
+      "name": "每日自动更新IPTV (2026-12-26)",
       "type": 0,
       "url": "https://gh-proxy.com/https://raw.githubusercontent.com/changdazhou/tvbox-auto/main/output/live.txt",
       "playerType": 1,
