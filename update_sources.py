@@ -50,8 +50,108 @@ IPTV_SOURCES = [
 ENABLE_CHECK = os.environ.get("ENABLE_CHECK", "1") == "1"
 CHECK_TIMEOUT = float(os.environ.get("CHECK_TIMEOUT", "3.0"))
 MAX_WORKERS = int(os.environ.get("MAX_WORKERS", "32"))
-MAX_PER_CHANNEL = int(os.environ.get("MAX_PER_CHANNEL", "3"))
+MAX_PER_CHANNEL = int(os.environ.get("MAX_PER_CHANNEL", "5"))
 MAX_TOTAL_CHANNELS = int(os.environ.get("MAX_TOTAL_CHANNELS", "600"))
+LIVE_PUBLIC_BASE = "https://tv.180602.best"
+
+# (host, path) pairs that answer 200 with a different programme than their channel name.
+# check_url only sees an HTTP status, so a restreamer that sells the same shopping/advertising
+# feed under many channel names passes the daily test. Exclusions are scoped to the exact path
+# (query parameters are ignored) because these hosts also carry some genuine channels.
+# Verified 2026-12-26 by grabbing frames of every 央视/卫视 line: "购物" = TV shopping hotline,
+# "广告" = software/red-packet advertisement, "错台" = a different broadcaster.
+LIVE_MISLABELLED = {
+    # Reported earlier: plays 贵州卫视 when advertised as 星空卫视.
+    ("116.77.33.98:44330", "/tsfile/live/1012_1.m3u8"),
+    # 107.150.60.122: 购物 (37 paths). /live/gswshd.m3u8 is a genuine 甘肃卫视 and stays allowed.
+    ("107.150.60.122", "/live/ahwshd.m3u8"),
+    ("107.150.60.122", "/live/btws.m3u8"),
+    ("107.150.60.122", "/live/cctv12hd.m3u8"),
+    ("107.150.60.122", "/live/cctv13hd.m3u8"),  # the CCTV-13 complaint
+    ("107.150.60.122", "/live/cctv14hd.m3u8"),
+    ("107.150.60.122", "/live/cctv15hd.m3u8"),
+    ("107.150.60.122", "/live/cctv17hd.m3u8"),
+    ("107.150.60.122", "/live/cctv2hd.m3u8"),
+    ("107.150.60.122", "/live/cctv4hd.m3u8"),
+    ("107.150.60.122", "/live/cctv4k.m3u8"),
+    ("107.150.60.122", "/live/cctv4ka.m3u8"),
+    ("107.150.60.122", "/live/cctv5hd.m3u8"),
+    ("107.150.60.122", "/live/cctv5p.m3u8"),
+    ("107.150.60.122", "/live/cctv7hd.m3u8"),
+    ("107.150.60.122", "/live/cctv8k.m3u8"),
+    ("107.150.60.122", "/live/cctv9hd.m3u8"),
+    ("107.150.60.122", "/live/cqwshd.m3u8"),
+    ("107.150.60.122", "/live/dnwshd.m3u8"),
+    ("107.150.60.122", "/live/gxwshd.m3u8"),
+    ("107.150.60.122", "/live/hawshd.m3u8"),
+    ("107.150.60.122", "/live/hbwshd.m3u8"),
+    ("107.150.60.122", "/live/jlwshd.m3u8"),
+    ("107.150.60.122", "/live/jxwshd.m3u8"),
+    ("107.150.60.122", "/live/nfws.m3u8"),
+    ("107.150.60.122", "/live/nmgws.m3u8"),
+    ("107.150.60.122", "/live/nxws.m3u8"),
+    ("107.150.60.122", "/live/qhws.m3u8"),
+    ("107.150.60.122", "/live/scwshd.m3u8"),
+    ("107.150.60.122", "/live/sdwshd.m3u8"),
+    ("107.150.60.122", "/live/snnl.m3u8"),
+    ("107.150.60.122", "/live/snwshd.m3u8"),
+    ("107.150.60.122", "/live/ssws.m3u8"),
+    ("107.150.60.122", "/live/szwshd.m3u8"),
+    ("107.150.60.122", "/live/tjwshd.m3u8"),
+    ("107.150.60.122", "/live/xjws.m3u8"),
+    ("107.150.60.122", "/live/xzws.m3u8"),
+    ("107.150.60.122", "/live/ystq.m3u8"),
+    # 198.204.228.26: 购物 (22 paths). cctv15hd / ssws / btws are genuine and stay allowed.
+    ("198.204.228.26", "/live/ahwshd.m3u8"),
+    ("198.204.228.26", "/live/cctv1hd.m3u8"),
+    ("198.204.228.26", "/live/cctv2hd.m3u8"),
+    ("198.204.228.26", "/live/cctv4k.m3u8"),
+    ("198.204.228.26", "/live/cctv6hd.m3u8"),
+    ("198.204.228.26", "/live/fyjc.m3u8"),
+    ("198.204.228.26", "/live/fyyy.m3u8"),
+    ("198.204.228.26", "/live/fyzq.m3u8"),
+    ("198.204.228.26", "/live/gefwq.m3u8"),
+    ("198.204.228.26", "/live/lnwshd.m3u8"),
+    ("198.204.228.26", "/live/nfws.m3u8"),
+    ("198.204.228.26", "/live/nmgws.m3u8"),
+    ("198.204.228.26", "/live/nxws.m3u8"),
+    ("198.204.228.26", "/live/qhwshd.m3u8"),
+    ("198.204.228.26", "/live/snnl.m3u8"),
+    ("198.204.228.26", "/live/sxwshd.m3u8"),
+    ("198.204.228.26", "/live/szwshd.m3u8"),
+    ("198.204.228.26", "/live/wsjk.m3u8"),
+    ("198.204.228.26", "/live/xjws.m3u8"),
+    ("198.204.228.26", "/live/xmws.m3u8"),
+    ("198.204.228.26", "/live/xzws.m3u8"),
+    ("198.204.228.26", "/live/ynwshd.m3u8"),
+    # 173.208.234.146: 购物 (10 paths). cctv13 / cctv3 / cctv5p / cctv7 are genuine and stay allowed.
+    ("173.208.234.146", "/live/cctv10.m3u8"),
+    ("173.208.234.146", "/live/cctv12.m3u8"),
+    ("173.208.234.146", "/live/cctv14.m3u8"),
+    ("173.208.234.146", "/live/cctv15.m3u8"),
+    ("173.208.234.146", "/live/cctv16.m3u8"),
+    ("173.208.234.146", "/live/cctv17.m3u8"),
+    ("173.208.234.146", "/live/cctv5.m3u8"),
+    ("173.208.234.146", "/live/cctv6.m3u8"),
+    ("173.208.234.146", "/live/cctv8.m3u8"),
+    ("173.208.234.146", "/live/cctv9.m3u8"),
+    # 38.75.136.137:98: 购物. jlwshd / hewshd on the same path prefix are genuine and stay allowed.
+    ("38.75.136.137:98", "/gslb/dsdqpub/fxzl.m3u8"),
+    ("38.75.136.137:98", "/gslb/dsdqpub/hawshd.m3u8"),
+    ("38.75.136.137:98", "/gslb/dsdqpub/jxwshd.m3u8"),
+    ("38.75.136.137:98", "/gslb/dsdqpub/lgs.m3u8"),
+    ("38.75.136.137:98", "/gslb/dsdqpub/xmws.m3u8"),
+    # Single mislabelled paths on otherwise reliable hosts.
+    ("192.151.150.154", "/live/gxwshd.m3u8"),   # 购物
+    ("192.151.150.154", "/live/gzwshd.m3u8"),   # 购物
+    ("204.12.221.218:8181", "/3m1080p/snws.m3u8"),  # 购物
+    ("47.97.252.137:8088", "/daili/ysjp.m3u8"),     # 购物
+    ("play.kankanlive.com", "/live/1711956137852982.m3u8"),  # 错台: 夏河广播电视台 as 安多卫视
+    # Advertisement slates only (pirated-software口令 / 支付宝红包), every id under these paths.
+    ("206.187.210.30", "/sf/yt.php"),   # 广告
+    ("8.138.7.223", "/tv/migu3.php"),   # 广告
+    ("8.138.7.223", "/tv/lotustv.m3u8"),  # 广告
+}
 
 # 输出目录与运行模式
 OUTPUT_DIR = os.environ.get("OUTPUT_DIR", "output")
@@ -114,6 +214,63 @@ def normalize_group(name: str, orig_group: str = "", source_url: str = "") -> st
     return "地方及其他"
 
 
+LIVE_GROUP_ORDER = {group: index for index, group in enumerate(
+    ("央视", "卫视", "台湾", "港澳", "体育", "影视轮播")
+)}
+
+
+def live_sort_key(group: str, name: str) -> tuple:
+    # Numeric parts are compared as numbers. A CCTV-5+ variant stays after CCTV-5.
+    parts = tuple(int(part) if index % 2 else part for index, part in
+                  enumerate(re.split(r"([0-9]+)", name.casefold())))
+    return LIVE_GROUP_ORDER.get(group, 99), group, parts
+
+
+def eligible_live_url(url: str) -> bool:
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return False
+    return (parts.scheme in ("http", "https") and bool(parts.hostname)
+            and (parts.netloc.lower(), urllib.parse.unquote(parts.path)) not in LIVE_MISLABELLED)
+
+
+def looks_like_playlist(url: str) -> bool:
+    return urllib.parse.urlsplit(url).path.lower().endswith((".m3u8", ".m3u"))
+
+
+def playlist_head_ok(head: bytes, content_type: str) -> bool:
+    """A .m3u/.m3u8 address that answers 200 with an error page is a dead line in disguise.
+    Servers that send a raw stream instead of a playlist, or nothing yet, are left alone."""
+    text = head.lstrip(b"\xef\xbb\xbf \t\r\n")
+    if text.startswith(b"#EXTM3U"):
+        return True
+    ctype = content_type.split(";")[0].strip().lower()
+    return not text or ctype in ("video/mp2t", "video/mpeg", "application/octet-stream")
+
+
+def diverse_live_lines(items: list[tuple[str, str, str]], limit: int) -> list[tuple[str, str, str]]:
+    """Give channels one line first, then add backups from different hosts where possible."""
+    channels: dict[tuple[str, str], list[tuple[str, str, str]]] = {}
+    seen: set[str] = set()
+    for group, name, url in items:
+        if not eligible_live_url(url) or url in seen:
+            continue
+        seen.add(url)
+        channels.setdefault((group, name), []).append((group, name, url))
+    ranked = []
+    for key in sorted(channels, key=lambda key: live_sort_key(*key)):
+        hosts = set()
+        unique_hosts, repeated_hosts = [], []
+        for row in channels[key]:
+            host = urllib.parse.urlsplit(row[2]).hostname
+            (repeated_hosts if host in hosts else unique_hosts).append(row)
+            hosts.add(host)
+        ranked.append((unique_hosts + repeated_hosts)[:MAX_PER_CHANNEL])
+    selected = [rows[index] for index in range(MAX_PER_CHANNEL) for rows in ranked if index < len(rows)]
+    return sorted(selected[:limit], key=lambda row: live_sort_key(row[0], row[1]))
+
+
 def parse_m3u(content: str, source_url: str = "") -> list[tuple[str, str, str]]:
     """返回 [(group, name, url), ...]"""
     results = []
@@ -167,7 +324,9 @@ def check_url(item: tuple[str, str, str]) -> tuple[str, str, str] | None:
     try:
         with urllib.request.urlopen(req, timeout=CHECK_TIMEOUT) as resp:
             if 200 <= resp.status < 400:
-                return item
+                if not looks_like_playlist(url) or playlist_head_ok(
+                        resp.read(64), resp.headers.get("Content-Type", "")):
+                    return item
     except urllib.error.HTTPError as e:
         # 部分流媒体服务器对 GET 返回 405/403 但播放器可播，这里严格只留 2xx/3xx
         if e.code in (200, 206, 301, 302):
@@ -1090,7 +1249,7 @@ def update_iptv(now_str: str) -> int:
     channel_counts: dict[str, int] = {}
     candidates: list[tuple[str, str, str]] = []
     for grp, name, url in raw_items:
-        if url in seen_urls:
+        if not eligible_live_url(url) or url in seen_urls:
             continue
         seen_urls.add(url)
         # 优先保留央视/卫视/体育/港澳台
@@ -1102,8 +1261,7 @@ def update_iptv(now_str: str) -> int:
     print(f"[INFO] 去重后候选总数: {len(candidates)}")
 
     # 排序：央视 > 卫视 > 台湾 > 港澳 > 体育 > 影视轮播 > 其他
-    group_order = {"央视": 0, "卫视": 1, "台湾": 2, "港澳": 3, "体育": 4, "影视轮播": 5}
-    candidates.sort(key=lambda x: (group_order.get(x[0], 99), x[1]))
+    candidates.sort(key=lambda x: live_sort_key(x[0], x[1]))
 
     # 限制测活上限，避免 CI 超时
     to_check = candidates[: MAX_TOTAL_CHANNELS * 3]
@@ -1123,24 +1281,18 @@ def update_iptv(now_str: str) -> int:
     # 如果测活结果太少（例如云端网络限制），降级保留前 MAX_TOTAL_CHANNELS 条候选源
     if len(valid_items) < 20 and candidates:
         print("[WARN] 有效源过少，回退使用未测活的精选候选源")
-        valid_items = candidates[:MAX_TOTAL_CHANNELS]
+        valid_items = candidates
 
     # 控制每个频道最多保留 MAX_PER_CHANNEL 条，且总数不超过 MAX_TOTAL_CHANNELS
-    final_items: list[tuple[str, str, str]] = []
-    final_counts: dict[str, int] = {}
-    for grp, name, url in valid_items:
-        if final_counts.get(name, 0) >= MAX_PER_CHANNEL:
-            continue
-        final_counts[name] = final_counts.get(name, 0) + 1
-        final_items.append((grp, name, url))
-        if len(final_items) >= MAX_TOTAL_CHANNELS:
-            break
+    final_items = diverse_live_lines(valid_items, MAX_TOTAL_CHANNELS)
+    write_iptv(final_items, now_str)
+    return len(final_items)
 
-    final_items.sort(key=lambda x: (group_order.get(x[0], 99), x[0], x[1]))
 
+def write_iptv(final_items: list[tuple[str, str, str]], now_str: str) -> None:
     # 1. 生成 live.m3u
     m3u_lines = [
-        '#EXTM3U x-tvg-url="https://epg.112114.xyz/pp.xml"',
+        f'#EXTM3U x-tvg-url="{LIVE_PUBLIC_BASE}/epg/pp.xml"',
         f"# 自动更新于 {now_str} (CST) | 共 {len(final_items)} 条有效源",
     ]
     for grp, name, url in final_items:
@@ -1160,9 +1312,6 @@ def update_iptv(now_str: str) -> int:
             txt_lines.append(f"{name},{url}")
     with open(os.path.join(OUTPUT_DIR, "live.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(txt_lines) + "\n")
-
-    return len(final_items)
-
 
 def main():
     tz_cn = timezone(timedelta(hours=8))
@@ -1198,30 +1347,20 @@ def main():
         ]
 
     # 4. 生成 tvbox.json（全能主力单仓：主力点播底座 + 跨仓测活优选CMS + 每日测活IPTV直播置顶）
-    gh_raw = "https://raw.githubusercontent.com/changdazhou/tvbox-auto/main/output"
     custom_lives = [
         {
             "name": f"每日自动更新IPTV ({now_str[:10]})",
             "type": 0,
-            "url": f"https://gh-proxy.com/{gh_raw}/live.txt",
+            "url": f"{LIVE_PUBLIC_BASE}/live.txt",
             "playerType": 1,
             "ua": "okhttp/3.15",
-            "epg": "https://epg.112114.xyz/?ch={name}&date={date}",
-            "logo": "https://epg.112114.xyz/logo/{name}.png",
-        },
-        {
-            "name": "每日自动更新IPTV (CDN备用)",
-            "type": 0,
-            "url": "https://cdn.jsdelivr.net/gh/changdazhou/tvbox-auto@main/output/live.txt",
-            "playerType": 1,
-            "ua": "okhttp/3.15",
-            "epg": "https://epg.112114.xyz/?ch={name}&date={date}",
-            "logo": "https://epg.112114.xyz/logo/{name}.png",
+            "epg": f"{LIVE_PUBLIC_BASE}/epg/?ch={{name}}&date={{date}}",
+            "logo": f"{LIVE_PUBLIC_BASE}/epg/logo/{{name}}.png",
         },
         {
             "name": "每日自动更新IPTV (M3U)",
             "type": 0,
-            "url": f"https://gh-proxy.com/{gh_raw}/live.m3u",
+            "url": f"{LIVE_PUBLIC_BASE}/live.m3u",
             "playerType": 1,
         },
     ]
@@ -1233,7 +1372,7 @@ def main():
     tvbox_multi = {
         "urls": [
             {
-                "url": f"{GITEE_RAW_BASE}/output/tvbox.json",
+                "url": f"{LIVE_PUBLIC_BASE}/tvbox.json",
                 "name": f"🌟 全能主力仓 (点播+每日IPTV {now_str[:10]})",
             }
         ]
@@ -1309,6 +1448,23 @@ def _selftest() -> None:
     assert spider_kind({"type": 3, "api": "csp_AppYsV2", "ext": "https://x/v2/"}) == ""
     assert spider_kind({"type": 3, "api": "csp_Push", "ext": "https://x/token.txt"}) == ""
     assert spider_kind({"type": 1, "api": "https://x/api.php/provide/vod/"}) == ""
+
+    # 直播源：画面与频道名不符的地址按 (host, path) 精确排除（忽略查询参数），同主机的真频道保留
+    assert not eligible_live_url("http://107.150.60.122/live/cctv13hd.m3u8")  # 实际是电视购物
+    assert eligible_live_url("http://107.150.60.122/live/gswshd.m3u8")       # 真·甘肃卫视
+    assert not eligible_live_url("http://206.187.210.30/sf/yt.php?l=1&type=play&id=dyjc")  # 广告画面
+    assert not eligible_live_url("http://198.204.228.26/live/cctv1hd.m3u8")
+    assert eligible_live_url("http://198.204.228.26/live/cctv15hd.m3u8")
+    assert not eligible_live_url("http://a.example/%6Cive/cctv13hd.m3u8".replace("a.example", "107.150.60.122"))
+    assert not eligible_live_url("ftp://107.150.60.122/live/cctv13hd.m3u8")
+    assert not eligible_live_url("http://[::1/live/x.m3u8")
+    # 测活：.m3u8 地址返回 200 但内容不是播放列表 → 视为失效
+    assert looks_like_playlist("http://a.example/x.M3U8?token=1") and not looks_like_playlist("http://a.example/live/1")
+    assert playlist_head_ok(b"\xef\xbb\xbf\n#EXTM3U\n#EXT-X-VERSION:3", "application/vnd.apple.mpegurl")
+    assert playlist_head_ok(b"", "application/vnd.apple.mpegurl")      # 暂无内容：不误杀
+    assert playlist_head_ok(b"G\x00\x00@", "video/mp2t")             # 直接推流
+    assert not playlist_head_ok(b"<html><h1>404 Not Found</h1>", "text/html")
+    assert not playlist_head_ok(b'{"code":403,"msg":"forbidden"}', "application/json")
 
     # 状态机：连续 2 个不同日期 dead 才剔除；同日重跑不累计；unknown 打断；ok 恢复；安全阀；裁剪
     a = {"key": "a", "name": "A", "type": 3, "api": "csp_XBPQ", "ext": "https://x/a.json"}
