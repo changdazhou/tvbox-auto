@@ -132,6 +132,26 @@
       "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/蓝光电影网.json"
     },
     {
+      "key": "大米星球",
+      "name": " ☺大米星球 ",
+      "type": 3,
+      "api": "csp_XBPQ",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1,
+      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/大米星球.json"
+    },
+    {
+      "key": "看了么",
+      "name": "😗看了么 ",
+      "type": 3,
+      "api": "csp_XBPQ",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1,
+      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/看了吗.json"
+    },
+    {
       "key": "全能影视",
       "name": "🙄全能影视",
       "type": 3,
@@ -438,16 +458,6 @@
       "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/无极影院.json"
     },
     {
-      "key": "大米星球",
-      "name": " ☺大米星球 ",
-      "type": 3,
-      "api": "csp_XBPQ",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1,
-      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/大米星球.json"
-    },
-    {
       "key": "TVB云播",
       "name": "☺TVB云播 ",
       "type": 3,
@@ -466,16 +476,6 @@
       "quickSearch": 1,
       "filterable": 1,
       "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/快看影视.json"
-    },
-    {
-      "key": "看了么",
-      "name": "😗看了么 ",
-      "type": 3,
-      "api": "csp_XBPQ",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1,
-      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/看了吗.json"
     },
     {
       "key": "圣城影视",
@@ -578,16 +578,6 @@
       "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/歪片星球.json"
     },
     {
-      "key": "八戒影院",
-      "name": "🤨八戒影院",
-      "type": 3,
-      "api": "csp_XBPQ",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1,
-      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/八戒影院.json"
-    },
-    {
       "key": "在线之家",
       "name": "🤨在线之家",
       "type": 3,
@@ -626,16 +616,6 @@
       "quickSearch": 1,
       "filterable": 1,
       "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/番茄影视.json"
-    },
-    {
-      "key": "影渣渣",
-      "name": "😚影渣渣 ",
-      "type": 3,
-      "api": "csp_XBPQ",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1,
-      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/影渣渣.json"
     },
     {
       "key": "明帝影视",
@@ -823,6 +803,26 @@
       "type": 3,
       "api": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/dr/lib/drpy2.min.js",
       "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/dr/js/AnFuns.js"
+    },
+    {
+      "key": "八戒影院",
+      "name": "🤨八戒影院",
+      "type": 3,
+      "api": "csp_XBPQ",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1,
+      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/八戒影院.json"
+    },
+    {
+      "key": "影渣渣",
+      "name": "😚影渣渣 ",
+      "type": 3,
+      "api": "csp_XBPQ",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1,
+      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/影渣渣.json"
     },
     {
       "key": "csp_xml_非凡资源",
@@ -1566,16 +1566,16 @@
       "api": "https://suoniapi.com/api.php/provide/vod/"
     },
     {
-      "key": "极速",
-      "name": "极速 | 采集",
-      "type": 1,
-      "api": "https://jszyapicj.com/api.php/provide/vod/"
-    },
-    {
       "key": "光速",
       "name": "光速 | 采集",
       "type": 1,
       "api": "https://api.guangsuapi.com/api.php/provide/vod/"
+    },
+    {
+      "key": "金鹰",
+      "name": "金鹰 | 采集",
+      "type": 1,
+      "api": "https://jyzyapi.com/api.php/provide/vod/"
     },
     {
       "key": "新浪",
@@ -1643,7 +1643,7 @@
   ],
   "lives": [
     {
-      "name": "每日自动更新IPTV (2026-12-27)",
+      "name": "每日自动更新IPTV (2026-12-28)",
       "type": 0,
       "url": "https://tv.180602.best/live.txt",
       "playerType": 1,
