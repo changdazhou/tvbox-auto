@@ -272,6 +272,16 @@
       "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/酷茶影视.json"
     },
     {
+      "key": "app影院",
+      "name": "😻app影院",
+      "type": 3,
+      "api": "csp_XBPQ",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1,
+      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/app影院.json"
+    },
+    {
       "key": "小鸭看看",
       "name": " 🦢小鸭看看",
       "type": 3,
@@ -708,16 +718,6 @@
       "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/首播影视.json"
     },
     {
-      "key": "app影院",
-      "name": "😻app影院",
-      "type": 3,
-      "api": "csp_XBPQ",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1,
-      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/app影院.json"
-    },
-    {
       "key": "ok影院",
       "name": "👌ok影院",
       "type": 3,
@@ -803,26 +803,6 @@
       "type": 3,
       "api": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/dr/lib/drpy2.min.js",
       "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/dr/js/AnFuns.js"
-    },
-    {
-      "key": "八戒影院",
-      "name": "🤨八戒影院",
-      "type": 3,
-      "api": "csp_XBPQ",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1,
-      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/八戒影院.json"
-    },
-    {
-      "key": "影渣渣",
-      "name": "😚影渣渣 ",
-      "type": 3,
-      "api": "csp_XBPQ",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1,
-      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/影渣渣.json"
     },
     {
       "key": "csp_xml_非凡资源",
@@ -1578,10 +1558,10 @@
       "api": "https://jyzyapi.com/api.php/provide/vod/"
     },
     {
-      "key": "新浪",
-      "name": "新浪 | 采集",
+      "key": "极速",
+      "name": "极速 | 采集",
       "type": 1,
-      "api": "https://api.xinlangapi.com/xinlangapi.php/provide/vod/"
+      "api": "https://jszyapicj.com/api.php/provide/vod/"
     },
     {
       "key": "drpy_js_喜马拉雅",
@@ -1643,7 +1623,7 @@
   ],
   "lives": [
     {
-      "name": "每日自动更新IPTV (2026-12-28)",
+      "name": "每日自动更新IPTV (2026-12-29)",
       "type": 0,
       "url": "https://tv.180602.best/live.txt",
       "playerType": 1,
