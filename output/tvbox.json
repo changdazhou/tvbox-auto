@@ -1532,6 +1532,18 @@
       ]
     },
     {
+      "key": "最大",
+      "name": "最大 | 采集",
+      "type": 1,
+      "api": "https://api.zuidapi.com/api.php/provide/vod/"
+    },
+    {
+      "key": "金鹰",
+      "name": "金鹰 | 采集",
+      "type": 1,
+      "api": "https://jyzyapi.com/api.php/provide/vod/"
+    },
+    {
       "key": "索尼",
       "name": "索尼 ",
       "type": 1,
@@ -1550,18 +1562,6 @@
       "name": "光速 | 采集",
       "type": 1,
       "api": "https://api.guangsuapi.com/api.php/provide/vod/"
-    },
-    {
-      "key": "金鹰",
-      "name": "金鹰 | 采集",
-      "type": 1,
-      "api": "https://jyzyapi.com/api.php/provide/vod/"
-    },
-    {
-      "key": "极速",
-      "name": "极速 | 采集",
-      "type": 1,
-      "api": "https://jszyapicj.com/api.php/provide/vod/"
     },
     {
       "key": "drpy_js_喜马拉雅",
@@ -1623,7 +1623,7 @@
   ],
   "lives": [
     {
-      "name": "每日自动更新IPTV (2026-12-29)",
+      "name": "每日自动更新IPTV (2026-12-30)",
       "type": 0,
       "url": "https://tv.180602.best/live.txt",
       "playerType": 1,
