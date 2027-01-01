@@ -132,14 +132,14 @@
       "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/蓝光电影网.json"
     },
     {
-      "key": "大米星球",
-      "name": " ☺大米星球 ",
+      "key": "看了么",
+      "name": "😗看了么 ",
       "type": 3,
       "api": "csp_XBPQ",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1,
-      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/大米星球.json"
+      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/看了吗.json"
     },
     {
       "key": "全能影视",
@@ -230,6 +230,16 @@
       "quickSearch": 1,
       "filterable": 1,
       "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/音范丝.json"
+    },
+    {
+      "key": "影视大全",
+      "name": "😐影视大全",
+      "type": 3,
+      "api": "csp_XBPQ",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1,
+      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/影视大全.json"
     },
     {
       "key": "大师兄影视",
@@ -448,6 +458,16 @@
       "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/无极影院.json"
     },
     {
+      "key": "大米星球",
+      "name": " ☺大米星球 ",
+      "type": 3,
+      "api": "csp_XBPQ",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1,
+      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/大米星球.json"
+    },
+    {
       "key": "TVB云播",
       "name": "☺TVB云播 ",
       "type": 3,
@@ -466,16 +486,6 @@
       "quickSearch": 1,
       "filterable": 1,
       "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/快看影视.json"
-    },
-    {
-      "key": "看了么",
-      "name": "😗看了么 ",
-      "type": 3,
-      "api": "csp_XBPQ",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1,
-      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/看了吗.json"
     },
     {
       "key": "圣城影视",
@@ -656,16 +666,6 @@
       "quickSearch": 1,
       "filterable": 1,
       "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/CHNNETFILX.json"
-    },
-    {
-      "key": "影视大全",
-      "name": "😐影视大全",
-      "type": 3,
-      "api": "csp_XBPQ",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1,
-      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/影视大全.json"
     },
     {
       "key": "磁力熊1",
@@ -1532,10 +1532,16 @@
       ]
     },
     {
-      "key": "索尼",
-      "name": "索尼 | 采集 ",
+      "key": "光速",
+      "name": "光速 | 采集",
       "type": 1,
-      "api": "https://suoniapi.com/api.php/provide/vod/"
+      "api": "https://api.guangsuapi.com/api.php/provide/vod/"
+    },
+    {
+      "key": "金鹰",
+      "name": "金鹰 | 采集",
+      "type": 1,
+      "api": "https://jyzyapi.com/api.php/provide/vod/"
     },
     {
       "key": "索尼",
@@ -1546,16 +1552,10 @@
       "changeable": 1
     },
     {
-      "key": "金鹰",
-      "name": "金鹰 | 采集",
+      "key": "索尼",
+      "name": "索尼 | 采集 ",
       "type": 1,
-      "api": "https://jyzyapi.com/api.php/provide/vod/"
-    },
-    {
-      "key": "光速",
-      "name": "光速 | 采集",
-      "type": 1,
-      "api": "https://api.guangsuapi.com/api.php/provide/vod/"
+      "api": "https://suoniapi.com/api.php/provide/vod/"
     },
     {
       "key": "ikun",
@@ -1623,7 +1623,7 @@
   ],
   "lives": [
     {
-      "name": "每日自动更新IPTV (2026-12-31)",
+      "name": "每日自动更新IPTV (2027-01-01)",
       "type": 0,
       "url": "https://tv.180602.best/live.txt",
       "playerType": 1,
