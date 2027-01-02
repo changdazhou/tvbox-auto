@@ -142,6 +142,16 @@
       "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/看了吗.json"
     },
     {
+      "key": "干饭影视",
+      "name": "🍱干饭影视 ",
+      "type": 3,
+      "api": "csp_XBPQ",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1,
+      "ext": "https://gh-proxy.com/raw.githubusercontent.com/yw88075/tvbox/main/XBPQ/干饭影视.json"
+    },
+    {
       "key": "全能影视",
       "name": "🙄全能影视",
       "type": 3,
@@ -1532,10 +1542,12 @@
       ]
     },
     {
-      "key": "光速",
-      "name": "光速 | 采集",
+      "key": "索尼",
+      "name": "索尼 ",
       "type": 1,
-      "api": "https://api.guangsuapi.com/api.php/provide/vod/"
+      "api": "https://suoniapi.com/api.php/provide/vod",
+      "searchable": 1,
+      "changeable": 1
     },
     {
       "key": "金鹰",
@@ -1545,23 +1557,21 @@
     },
     {
       "key": "索尼",
-      "name": "索尼 ",
-      "type": 1,
-      "api": "https://suoniapi.com/api.php/provide/vod",
-      "searchable": 1,
-      "changeable": 1
-    },
-    {
-      "key": "索尼",
       "name": "索尼 | 采集 ",
       "type": 1,
       "api": "https://suoniapi.com/api.php/provide/vod/"
     },
     {
-      "key": "ikun",
-      "name": "ikun | 采集",
+      "key": "光速",
+      "name": "光速 | 采集",
       "type": 1,
-      "api": "https://ikunzyapi.com/api.php/provide/vod/"
+      "api": "https://api.guangsuapi.com/api.php/provide/vod/"
+    },
+    {
+      "key": "牛牛",
+      "name": "牛牛 | 采集",
+      "type": 1,
+      "api": "https://api.niuniuzy.me/api.php/provide/vod/"
     },
     {
       "key": "drpy_js_喜马拉雅",
@@ -1623,7 +1633,7 @@
   ],
   "lives": [
     {
-      "name": "每日自动更新IPTV (2027-01-01)",
+      "name": "每日自动更新IPTV (2027-01-02)",
       "type": 0,
       "url": "https://tv.180602.best/live.txt",
       "playerType": 1,
